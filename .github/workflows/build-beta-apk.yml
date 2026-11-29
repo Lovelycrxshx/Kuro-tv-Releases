@@ -30,7 +30,7 @@ concurrency:
 env:
   KURO_FOLDER: Kuro
   APK_NAME: Kuro-tv-1.5.6-beta
-  BETA_SOURCE_ID: 1P3QXYtsyRmqyqQH-FMv6iK_AiZVoKhLJ
+  BETA_SOURCE_ID: 13Ax_81xhVxv6takc3Ft4rfuO-5HcBkKi
   DISCORD_AAR_ID: 1bLWNsjkAK23mHe1gzO_1mphztnepaVPu
 
 jobs:
