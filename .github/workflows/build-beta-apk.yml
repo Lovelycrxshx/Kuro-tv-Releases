@@ -1,0 +1,145 @@
+name: build Kuro beta APK
+
+# Builds the patched 1.5.6 beta source into a signed APK on a GitHub runner
+# (which has the full Android toolchain: JDK, SDK, NDK, Gradle, Maven), then
+# uploads the APK + its sha256 to the Kuro Google Drive folder via rclone.
+
+# Required repo secret:
+#   DRIVE_SERVICE_ACCOUNT  A Google Drive service-account JSON key (Drive scope).
+#   Share the Kuro folder (1_lRTGIyahN-fABGstO6t4srd6TkJ0DOb) with the
+#   service-account email, role "writer". The runner reads the signing
+#   key/password from Drive and uploads the built APK there.
+
+# Build inputs are pulled from Drive (public links):
+#   Kuro-tv-1.5.6-beta-Source.zip  (patched source)
+#   discord_partner_sdk.aar        (Discord SDK, required by build.gradle)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['arena/**']
+    paths:
+      - '.github/workflows/build-beta-apk.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kuro-build-beta-apk
+  cancel-in-progress: false
+
+env:
+  ANDROID_HOME: ${{ runner.temp }}/android-sdk
+  ANDROID_SDK_ROOT: ${{ runner.temp }}/android-sdk
+  KURO_FOLDER: Kuro
+  APK_NAME: Kuro-tv-1.5.6-beta
+  BETA_SOURCE_ID: 1P3QXYtsyRmqyqQH-FMv6iK_AiZVoKhLJ
+  DISCORD_AAR_ID: 1bLWNsjkAK23mHe1gzO_1mphztnepaVPu
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        run: |
+          set -euo pipefail
+          SDK="$ANDROID_HOME"
+          mkdir -p "$SDK/cmdline-tools"
+          curl -sSL -o /tmp/cmdtools.zip "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"
+          unzip -q /tmp/cmdtools.zip -d /tmp/cmdtools
+          mv /tmp/cmdtools/cmdline-tools "$SDK/cmdline-tools/latest"
+          rm -rf /tmp/cmdtools /tmp/cmdtools.zip
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" \
+            "platform-tools" "platforms;android-35" "build-tools;35.0.1" "ndk;27.2.12479018"
+
+      - name: Install rclone
+        run: |
+          set -euo pipefail
+          curl -sSL -o /tmp/rclone.zip https://downloads.rclone.org/rclone-current-linux-amd64.zip
+          unzip -q /tmp/rclone.zip -d /tmp/rclone
+          cp /tmp/rclone/rclone-*-linux-amd64/rclone /usr/local/bin/rclone
+          rm -rf /tmp/rclone /tmp/rclone.zip
+          rclone version | head -1
+
+      - name: Configure Drive remote
+        env:
+          DRIVE_SERVICE_ACCOUNT: ${{ secrets.DRIVE_SERVICE_ACCOUNT }}
+        run: |
+          set -euo pipefail
+          test -n "$DRIVE_SERVICE_ACCOUNT" || { echo "::error::DRIVE_SERVICE_ACCOUNT secret is missing"; exit 1; }
+          printf '%s' "$DRIVE_SERVICE_ACCOUNT" > /tmp/sa.json
+          python3 -c "import json;json.load(open('/tmp/sa.json'))" || { echo "::error::DRIVE_SERVICE_ACCOUNT is not valid JSON"; exit 1; }
+          rclone config delete gdrive 2>/dev/null || true
+          rclone config create gdrive type drive service_account_file /tmp/sa.json scopes https://www.googleapis.com/auth/drive
+          rclone ls gdrive: >/dev/null && echo "Drive remote ready"
+
+      - name: Download patched beta source
+        run: |
+          set -euo pipefail
+          curl -sSL -o /tmp/beta-src.zip "https://drive.usercontent.google.com/download?id=${BETA_SOURCE_ID}&export=download&confirm=t"
+          grep -qP '\x50\x4b\x03\x04' /tmp/beta-src.zip || { echo "::error::beta source download failed"; exit 1; }
+          rm -rf /tmp/kuro && mkdir -p /tmp/kuro
+          unzip -q /tmp/beta-src.zip -d /tmp/kuro
+          rm /tmp/beta-src.zip
+
+      - name: Download Discord AAR
+        run: |
+          set -euo pipefail
+          curl -sSL -o /tmp/discord.aar "https://drive.usercontent.google.com/download?id=${DISCORD_AAR_ID}&export=download&confirm=t"
+          grep -qP '\x50\x4b\x03\x04' /tmp/discord.aar || { echo "::error::Discord AAR download failed"; exit 1; }
+
+      - name: Fetch signing key + password from Drive
+        run: |
+          set -euo pipefail
+          rclone copy --retries 5 "gdrive:${KURO_FOLDER}/Kuro-Anime-Signing-Key.p12" /tmp/kuro-key.p12
+          rclone copy --retries 5 "gdrive:${KURO_FOLDER}/Kuro-Anime-Signing-Password.txt" /tmp/kuro-pass.txt
+          test -s /tmp/kuro-key.p12 && test -s /tmp/kuro-pass.txt
+
+      - name: Build + sign APK
+        run: |
+          set -euo pipefail
+          cd /tmp/kuro
+          OUT="${APK_NAME}.apk" \
+            KURO_DISCORD_SDK_AAR=/tmp/discord.aar \
+            KEYSTORE=/tmp/kuro-key.p12 \
+            KS_PASS="$(cat /tmp/kuro-pass.txt)" \
+            ./build.sh
+          ls -lh "${APK_NAME}.apk"
+
+      - name: Compute SHA-256
+        run: |
+          set -euo pipefail
+          cd /tmp/kuro
+          sha256sum "${APK_NAME}.apk" | awk -v n="${APK_NAME}.apk" '{print $1"  "n}' > "${APK_NAME}.apk.sha256"
+          cat "${APK_NAME}.apk.sha256"
+
+      - name: Upload APK + sha256 to Drive
+        run: |
+          set -euo pipefail
+          cd /tmp/kuro
+          rclone copy --retries 5 "${APK_NAME}.apk" "gdrive:${KURO_FOLDER}/"
+          rclone copy --retries 5 "${APK_NAME}.apk.sha256" "gdrive:${KURO_FOLDER}/"
+          rclone ls "gdrive:${KURO_FOLDER}/" | grep "${APK_NAME}.apk"
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## Beta APK build"
+            echo "- APK: \`${APK_NAME}.apk\`"
+            if [ -f /tmp/kuro/${APK_NAME}.apk.sha256 ]; then
+              echo "- sha256: \`$(cat /tmp/kuro/${APK_NAME}.apk.sha256)\`"
+            fi
+            echo "- Uploaded to Drive \`Kuro/\` folder via rclone"
+          } >> "$GITHUB_STEP_SUMMARY"
