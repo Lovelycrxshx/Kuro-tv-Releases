@@ -59,8 +59,8 @@ jobs:
           unzip -q /tmp/cmdtools.zip -d /tmp/cmdtools
           mv /tmp/cmdtools/cmdline-tools "$SDK/cmdline-tools/latest"
           rm -rf /tmp/cmdtools /tmp/cmdtools.zip
-          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null
-          "$SDK/cmdline-tools/latest/bin/sdkmanager" \
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" --licenses >/dev/null || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" \
             "platform-tools" "platforms;android-35" "build-tools;35.0.1" "ndk;27.2.12479018"
 
       - name: Install rclone
