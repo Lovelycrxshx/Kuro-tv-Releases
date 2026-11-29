@@ -15,7 +15,6 @@ name: build Kuro beta APK
 #   discord_partner_sdk.aar        (Discord SDK, required by build.gradle)
 
 on:
-  workflow_dispatch:
   push:
     branches: ['arena/**']
     paths:
