@@ -2,25 +2,25 @@
 
 An open-source media client for Android TV, Fire TV, and mobile devices.
 
-[![Latest Release](https://img.shields.io/badge/Latest_Version-1.5.7-blue)](https://github.com/Lovelycrxshx/Kuro-tv-Releases/releases/latest)
+[![Latest Release](https://img.shields.io/badge/Latest_Version-1.5.8-blue)](https://github.com/Lovelycrxshx/Kuro-tv-Releases/releases/latest)
 [![License](https://img.shields.io/badge/License-GPL--3.0-green.svg)](LICENSE)
 
-**Current release: 1.5.7** (`versionCode` 142) — [release notes and downloads](https://github.com/Lovelycrxshx/Kuro-tv-Releases/releases/tag/v1.5.7).
+**Current release: 1.5.8** (`versionCode` 143) — [release notes and downloads](https://github.com/Lovelycrxshx/Kuro-tv-Releases/releases/tag/v1.5.8).
 
 ---
 
 ## 📥 Download
 
-* **[Direct APK download](https://github.com/Lovelycrxshx/Kuro-tv-Releases/releases/download/v1.5.7/Kuro-tv-1.5.7.apk)** — signed APK (`Kuro-tv-1.5.7.apk`, ~49.5 MiB).
-* **[Release page](https://github.com/Lovelycrxshx/Kuro-tv-Releases/releases/tag/v1.5.7)** — APK, source archive and SHA-256 checksums.
+* **[Direct APK download](https://github.com/Lovelycrxshx/Kuro-tv-Releases/releases/download/v1.5.8/Kuro-tv-1.5.8.apk)** — signed APK (`Kuro-tv-1.5.8.apk`, ~49.5 MiB).
+* **[Release page](https://github.com/Lovelycrxshx/Kuro-tv-Releases/releases/tag/v1.5.8)** — APK, source archive and SHA-256 checksums.
 
-The attached source archive declares the same version and version code as the APK. Drive describes it as the build source, but a reproducible build has not been independently verified. Use the attached source archive rather than GitHub's automatically generated source archives.
+The attached source archive declares the same version and version code as the APK. A reproducible build has not been independently verified. Use the attached source archive rather than GitHub's automatically generated source archives.
 
 Verify the downloads before installing (download the checksum file and the files being checked to the same directory):
 
 ```sh
-sha256sum -c Kuro-tv-1.5.7-SHA256SUMS.txt
-apksigner verify --print-certs Kuro-tv-1.5.7.apk
+sha256sum -c Kuro-tv-1.5.8-SHA256SUMS.txt
+apksigner verify --print-certs Kuro-tv-1.5.8.apk
 # CN=Kuro Anime
 ```
 
@@ -28,7 +28,7 @@ apksigner verify --print-certs Kuro-tv-1.5.7.apk
 
 ## 🔄 Updates
 
-Automatic updating to 1.5.7 has not been verified; use the direct download if it is not offered.
+Automatic updating to 1.5.8 has not been verified; use the direct download if it is not offered.
 
 Kuro updates itself, in the app, from this repository:
 
