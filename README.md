@@ -32,12 +32,12 @@ Automatic updating to 1.5.8 has not been verified; use the direct download if it
 
 Kuro updates itself, in the app, from this repository:
 
-* a newer release is found, downloaded, and verified against the published SHA-256 and the
-  release certificate before Android's installer is offered;
-* it installs **24 hours after publication** by default (48 if you prefer, or immediately) —
-  *Settings → Kuro updates → Update delay*;
-* if that window has already passed, the update happens on the next check. Android always
-  shows its own confirmation; no app can install silently.
+* a newer release is found when the app opens or returns to the foreground, and about every
+  30 minutes while it stays open (Android may defer the background check to roughly every
+  6 hours);
+* it downloads immediately over Wi-Fi or mobile data and is verified against the published
+  SHA-256 and the release certificate before Android's installer is offered;
+* Android always shows its own confirmation; no app can install silently.
 
 **One-time note for the 5.x line:** the version numbers restarted at 1.0. A device still on 5.83
 or older compares version names, and by that arithmetic `1.0` is below `5.83`, so it will not

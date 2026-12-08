@@ -12,7 +12,7 @@ name: publish Kuro release
 #   Kuro-tv-<version>-Source.zip
 #   Kuro-tv-<version>-Source.zip.sha256
 #
-# Trigger: manual dispatch, or a commit whose message contains "[release 1.5.6]".
+# Trigger: manual dispatch, or a commit whose message contains "[release 1.5.8]".
 
 on:
   push:
@@ -20,13 +20,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version (e.g. 1.5.6)"
+        description: "Release version (e.g. 1.5.8)"
         required: false
-        default: "1.5.6"
+        default: "1.5.8"
       version_code:
-        description: "Android versionCode (e.g. 133)"
+        description: "Android versionCode (e.g. 143)"
         required: false
-        default: "133"
+        default: "143"
 
 permissions:
   contents: write
@@ -36,18 +36,18 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  VERSION: ${{ inputs.version || '1.5.6' }}
-  VERSION_CODE: ${{ inputs.version_code || '133' }}
-  TAG: v${{ inputs.version || '1.5.6' }}
-  APK_NAME: Kuro-tv-${{ inputs.version || '1.5.6' }}
+  VERSION: ${{ inputs.version || '1.5.8' }}
+  VERSION_CODE: ${{ inputs.version_code || '143' }}
+  TAG: v${{ inputs.version || '1.5.8' }}
+  APK_NAME: Kuro-tv-${{ inputs.version || '1.5.8' }}
   # Drive file IDs (shared "anyone with the link" so the runner can curl them).
-  APK_ID: 1l9J8s1ADTQnxMlsS0gVIxwDZeH47xdx2
-  SOURCE_ID: 14hjVYI5qYBjxH9w2st_5uu7-DYH1uPNH
+  APK_ID: 1f7NTgQk1SD3nrzPzCNy3HXazI914GP3Y
+  SOURCE_ID: 1beKZ6rsRCLWhGipnDy5xr3xJpzshcOtc
   SIGNER_SHA256: "1d37c3ca28ed80cc484601a7a7907d5c43970a5d57d51aa4e91475a60703e93e"
 
 jobs:
   release:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release 1.5.6]')
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release 1.5.8]')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -105,24 +105,21 @@ jobs:
           echo "Signature verified against the pinned Kuro Anime certificate."
           echo "APK SHA-256: $ACTUAL"
 
-      - name: Stage the committed source archive
+      - name: Stage the source archive from Drive
         run: |
           set -euo pipefail
-          # The clean, verified v1.5.6 source archive is committed in releases/. Stage it
-          # into dist/ (re-stamp the sha256 companion to the release asset name) instead of
-          # rebuilding it on the runner, so the published source is byte-for-byte the one in
-          # the repo.
-          SRC="releases/$APK_NAME-Source.zip"
-          [ -s "$SRC" ] || { echo "::error::$SRC is missing from the branch"; exit 1; }
-          SRC_SIZE=$(stat -c%s "$SRC")
-          echo "Source.zip size: $SRC_SIZE bytes"
-          if [ "$SRC_SIZE" -lt 1000000 ] || [ "$SRC_SIZE" -gt 50000000 ]; then
-            echo "::error::Source.zip size ($SRC_SIZE bytes) out of expected 1..50 MB range"
-            exit 1
-          fi
-          cp -f "$SRC" "dist/$APK_NAME-Source.zip"
-          # sanity: the committed archive must be a clean project (no .git, no dist APKs)
-          # and carry the expected v1.5.6 markers
+          # The verified source archive lives on Drive (public link). Stage it into dist/
+          # (re-stamp the sha256 companion to the release asset name) so the published
+          # source is byte-for-byte the archive that was reviewed.
+          URL="https://drive.usercontent.google.com/download?id=${SOURCE_ID}&export=download&confirm=t"
+          code=$(curl -sSL --retry 3 --retry-delay 4 -o "dist/$APK_NAME-Source.zip" -w '%{http_code}' "$URL")
+          SRC_SIZE=$(stat -c%s "dist/$APK_NAME-Source.zip" 2>/dev/null || echo 0)
+          echo "HTTP $code, Source.zip size: $SRC_SIZE bytes"
+          [ "$code" = "200" ] && [ "$SRC_SIZE" -gt 1000000 ] && [ "$SRC_SIZE" -lt 50000000 ] \
+            || { echo "::error::source download failed (HTTP $code, $SRC_SIZE bytes)"; exit 1; }
+          grep -qP '\x50\x4b\x03\x04' "dist/$APK_NAME-Source.zip" || { echo "::error::downloaded source is not a zip"; exit 1; }
+          # sanity: the archive must be a clean project (no .git, no dist APKs)
+          # and carry the expected 1.5.8 markers
           python3 - "dist/$APK_NAME-Source.zip" <<'PY'
           import re, sys, zipfile
           with zipfile.ZipFile(sys.argv[1]) as z:
@@ -131,7 +128,9 @@ jobs:
               ic = [n for n in names if n.endswith("ic_stat_kuro.xml")]
               assert ic and b'viewportWidth="24"' in z.read(ic[0]), "Source.zip missing ic_stat_kuro.xml"
               ud = [n for n in names if n.endswith("KuroUpdateDialog582.java")]
-              assert ud and b"notifBanner152" in z.read(ud[0]), "Source.zip missing notifBanner152"
+              assert ud and b"deferUpdate582" in z.read(ud[0]), "Source.zip missing deferUpdate582"
+              fl = [n for n in names if n.endswith("KuroUpdateFlow588.java")]
+              assert fl and b"maybePrimeNotifications" in z.read(fl[0]), "Source.zip missing KuroUpdateFlow588.java"
               fn = [n for n in names if n.endswith("KuroFastNet154.java")]
               assert fn and b"KuroFastNet154" in z.read(fn[0]), "Source.zip missing KuroFastNet154.java"
               ui = [n for n in names if n.endswith("assets/beta-ui-1.5.4.js")]

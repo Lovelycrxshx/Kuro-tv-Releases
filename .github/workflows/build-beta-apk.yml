@@ -1,6 +1,6 @@
 name: build Kuro beta APK
 
-# Builds the patched 1.5.6 beta source into a signed APK on a GitHub runner
+# Builds the patched 1.5.8 source into a signed APK on a GitHub runner
 # (which has the full Android toolchain: JDK, SDK, NDK, Gradle, Maven), then
 # uploads the APK + its sha256 to the Kuro Google Drive folder via rclone.
 
@@ -11,7 +11,7 @@ name: build Kuro beta APK
 #   key/password from Drive and uploads the built APK there.
 
 # Build inputs are pulled from Drive (public links):
-#   Kuro-tv-1.5.6-beta-Source.zip  (patched source)
+#   Kuro-tv-1.5.8-source.zip       (patched source)
 #   discord_partner_sdk.aar        (Discord SDK, required by build.gradle)
 
 on:
@@ -29,8 +29,8 @@ concurrency:
 
 env:
   KURO_FOLDER: Kuro
-  APK_NAME: Kuro-tv-1.5.6-beta
-  BETA_SOURCE_ID: 13Ax_81xhVxv6takc3Ft4rfuO-5HcBkKi
+  APK_NAME: Kuro-tv-1.5.8-beta
+  BETA_SOURCE_ID: 1beKZ6rsRCLWhGipnDy5xr3xJpzshcOtc
   DISCORD_AAR_ID: 1bLWNsjkAK23mHe1gzO_1mphztnepaVPu
 
 jobs:

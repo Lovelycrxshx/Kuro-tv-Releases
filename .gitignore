@@ -9,6 +9,10 @@ work/
 # build artifacts from the CI runner stay out of the published site tree
 dist/*.apk
 
+# release source archives live on Drive, not in git
+releases/*.zip
+releases/*.sha256
+
 # temporary staging copies pulled by fetch-source.yml
 staging/*.zip
 dist/*.zip
