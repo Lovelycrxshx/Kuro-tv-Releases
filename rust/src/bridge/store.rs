@@ -5,7 +5,6 @@
 //! with the Android build's `.json` backups (progress keys are the same SHA-256
 //! scheme), so a backup moves between phone and desktop in both directions.
 
-use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -49,6 +48,10 @@ pub fn data_dir() -> PathBuf {
 }
 
 /// A flat key/value document persisted as one JSON object.
+///
+/// `Clone` shares the same in-memory document (the lock is), so the bridge, the
+/// news cache and the accounts code all write through one store.
+#[derive(Clone)]
 pub struct Store {
     path: PathBuf,
     data: Mutex<Map<String, Value>>,
@@ -155,21 +158,21 @@ impl Store {
         }
     }
 
+    /// The flat `{ key: ms }` playback document, exactly what the Android build
+    /// keeps in `SharedPreferences` (`progress`, `intro-start:…`, `outro-end:…`).
+    pub fn playback(&self) -> Map<String, Value> {
+        self.get_object("playback")
+    }
+
     /// Exports the keys a local `.json` backup carries (same shape as Android).
     pub fn export_backup(&self) -> Value {
         let data = self.data.lock().map(|d| d.clone()).unwrap_or_default();
-        let mut progress = BTreeMap::new();
-        if let Some(Value::Object(map)) = data.get("progress") {
-            for (key, value) in map {
-                progress.insert(key.clone(), value.clone());
-            }
-        }
+        let playback = data.get("playback").cloned().unwrap_or_else(|| Value::Object(Map::new()));
         serde_json::json!({
             "format": "kuro-local-backup",
             "version": 1,
             "exportedAt": now_ms(),
-            "progress": progress,
-            "ranges": data.get("ranges").cloned().unwrap_or(Value::Null),
+            "playback": playback,
             "settings": data.get("settings").cloned().unwrap_or(Value::Null),
             "theme": {
                 "accent": data.get("theme.accent").cloned().unwrap_or(Value::Null),

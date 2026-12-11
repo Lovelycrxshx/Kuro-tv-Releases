@@ -3,9 +3,9 @@
 //!
 //! wry has no `contextBridge`; the shim is a small script injected before the
 //! page runs. Every call is posted to the Rust side as
-//! `{"method","args","sync","call"}` and answered through wry's `ipc_handler`
-//! (`sync` requests get their `KuroNative` entry rewritten in place, `call`
-//! requests resolve a `Promise`).
+//! `{"kind","id","method","args"}` through wry's `ipc_handler`: `sync` gets its
+//! answer pushed straight back, everything else is buffered for `/result/<id>`
+//! and announced with the bundle's own `window.__nativeResult`.
 //!
 //! **Everything the page needs must be injected — the Android bundle is used
 //! unmodified, so a missing method is a broken screen, not a graceful fallback.**

@@ -7,16 +7,16 @@
 
 pub mod accounts;
 pub mod catalog;
-pub mod html;
 pub mod http;
 pub mod net;
 pub mod news;
-pub mod player;
 pub mod protocol;
 pub mod store;
 
 use std::collections::HashMap;
 use std::sync::Mutex;
+
+pub mod html;
 
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
@@ -126,7 +126,7 @@ impl Bridge {
     }
 
     fn playback(&self) -> Map<String, Value> {
-        self.store.get_object("playback")
+        self.store.playback()
     }
 
     pub fn progress(&self, source: &str, show_identity: &str, episode: &str) -> f64 {

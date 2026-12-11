@@ -326,7 +326,7 @@ fn parse_rfc822_or_iso(value: &str) -> u64 {
     let minute: i64 = clock.next().and_then(|v| v.parse().ok()).unwrap_or(0);
     let second: i64 = clock.next().and_then(|v| v.parse().ok()).unwrap_or(0);
     let offset = zone_offset(zone);
-    civil_to_ms(year, month, day, hour, minute, second) - offset * 1000
+    epoch_ms(year, month, day, hour, minute, second, offset)
 }
 
 fn month_number(name: &str) -> i64 {
@@ -388,11 +388,11 @@ fn iso_timestamp(value: &str) -> Option<u64> {
             }
         }
     }
-    Some(civil_to_ms(year, month, day, hour, minute, second) - offset * 1000)
+    Some(epoch_ms(year, month, day, hour, minute, second, offset))
 }
 
-/// Days since the Unix epoch → works for any year ≥ 1970 without a time crate.
-fn civil_to_ms(year: i64, month: i64, day: i64, hour: i64, minute: i64, second: i64) -> u64 {
+/// Seconds since the Unix epoch for a civil time; needs no time crate.
+fn civil_to_ms(year: i64, month: i64, day: i64, hour: i64, minute: i64, second: i64) -> i64 {
     let mut y = year;
     let mut m = month;
     if m <= 2 {
@@ -405,12 +405,25 @@ fn civil_to_ms(year: i64, month: i64, day: i64, hour: i64, minute: i64, second: 
     let doy = (153 * mp + 2) / 5 + day - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     let days = era * 146_097 + doe - 719_468;
-    let seconds = days * 86_400 + hour * 3600 + minute * 60 + second;
-    if seconds < 0 {
-        0
-    } else {
-        (seconds as u64) * 1000
+    days * 86_400 + hour * 3600 + minute * 60 + second
+}
+
+/// Unix milliseconds for a civil time at `offset_seconds` from UTC, clamped at
+/// the epoch so a malformed feed date becomes `0` ("unknown") rather than a panic.
+fn epoch_ms(
+    year: i64,
+    month: i64,
+    day: i64,
+    hour: i64,
+    minute: i64,
+    second: i64,
+    offset_seconds: i64,
+) -> u64 {
+    let seconds = civil_to_ms(year, month, day, hour, minute, second) - offset_seconds;
+    if seconds <= 0 {
+        return 0;
     }
+    (seconds as u64) * 1000
 }
 
 /// Case-insensitive `<name ...>body</name>` extraction.
@@ -742,7 +755,7 @@ fn parse_aniplex_date(text: &str) -> u64 {
         return 0;
     }
     // Japan Standard Time midnight.
-    civil_to_ms(year, month, day, 0, 0, 0) - 9 * 3600 * 1000
+    epoch_ms(year, month, day, 0, 0, 0, 9 * 3600)
 }
 
 /* ---------------------------------------------------------------- server */
