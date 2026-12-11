@@ -22,9 +22,16 @@ fn bridge() -> (Bridge, tempfile::TempDir) {
 /* ------------------------------------------------------------- sync surface */
 
 #[test]
-fn version_matches_the_android_release() {
+fn app_version_is_the_desktop_release_and_names_the_bundle() {
     let (bridge, _dir) = bridge();
-    assert_eq!(bridge.sync("appVersion", &[]).as_deref(), Some("1.5.8"));
+    // The desktop app has its own version line; the Android web bundle it
+    // serves is still 1.5.8 and must be visible somewhere.
+    assert_eq!(
+        bridge.sync("appVersion", &[]).as_deref(),
+        Some(env!("CARGO_PKG_VERSION"))
+    );
+    assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.0");
+    assert_eq!(kuro_tv::bridge::BUNDLE_VERSION, "1.5.8");
 }
 
 #[test]
