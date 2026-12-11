@@ -26,7 +26,7 @@ use tao::platform::run_return::EventLoopExtRunReturn;
 use serde_json::{json, Value};
 use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
-use tao::event_loop::{ControlFlow, EventLoop, EventLoopProxy};
+use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::window::{Window, WindowBuilder};
 use wry::dpi::{LogicalPosition as WryPosition, LogicalSize as WrySize};
 use wry::{PageLoadEvent, Rect, WebView, WebViewBuilder};
@@ -757,7 +757,7 @@ pub fn run() -> wry::Result<()> {
     let player = player_dir();
     let origin = origin();
 
-    let event_loop = EventLoop::<UserEvent>::with_user_event();
+    let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
     let window = WindowBuilder::new()
         .with_title(format!("{APP_TITLE} 1.5.8"))
