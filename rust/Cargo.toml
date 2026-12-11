@@ -1,0 +1,67 @@
+[package]
+name = "kuro-tv"
+version = "1.5.8"
+edition = "2021"
+rust-version = "1.77"
+description = "Kuro TV for desktop — the 1.5.8 web bundle in a single native window"
+license = "GPL-3.0"
+repository = "https://github.com/Lovelycrxshx/Kuro-tv-Releases"
+default-run = "kuro-tv"
+
+[[bin]]
+name = "kuro-tv"
+path = "src/main.rs"
+
+# Windows icon + VERSIONINFO live in `build.rs` (embed-resource), so the exe has
+# the same metadata the Electron build stamped with its own PE writer.
+build = "build.rs"
+
+[build-dependencies]
+embed-resource = { version = "3" }
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+ureq = { version = "3", features = ["gzip", "json"] }
+sha2 = "0.10"
+hex = "0.4"
+base64 = "0.22"
+rand = "0.9"
+flate2 = "1"
+url = "2"
+open = "5"
+percent-encoding = "2"
+
+# wry 0.58 is built on tao 0.38 — the two must be upgraded together.
+tao = { version = "0.38", optional = true }
+wry = { version = "0.58", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+  "Win32_Foundation",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_System_LibraryLoader",
+  "Win32_Graphics_Gdi",
+] }
+
+# Image decoding is only needed for profile pictures (avatar/banner crop).
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"], optional = true }
+# Native save/open dialogs for backups and profile pictures.
+rfd = { version = "0.15", optional = true, default-features = false, features = ["xdg-portal", "common-controls-v6"] }
+
+[features]
+# Everything the shipping app has: native window, image picking, exe metadata.
+default = ["desktop"]
+# Everything except the window: bridge, accounts, player logic. Tests and the
+# recording harness build with --no-default-features so they run headless.
+desktop = ["dep:tao", "dep:wry", "dep:image", "dep:rfd"]
+
+
+[profile.release]
+lto = "thin"
+strip = true
+codegen-units = 4
+
+[dev-dependencies]
+serde_json = "1"
+tempfile = "3"

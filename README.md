@@ -86,6 +86,37 @@ and logins: same package `app.lovelycrxshx.kuro`, same signing key.
 
 ---
 
+## 🖥️ Desktop (Windows)
+
+A desktop version of **1.5.8** lives in [`desktop/`](desktop/): an Electron shell that runs
+the **unmodified** web UI from the published
+`Kuro-tv-1.5.8-Source.zip` (`SHA-256` `88aab5f6…736a3`) and reimplements the Android
+`window.KuroNative` bridge, so every screen, the catalogue, the player and the
+continue-watching data behave the same as on the phone. The APK pipeline, the published
+v1.5.8 release and the source archive are **not modified** — the desktop build only reads them.
+
+```sh
+cd desktop
+npm install          # Electron, dev-only; the app has no runtime dependencies
+npm start            # run it
+npm run portable:win # Windows build from any OS: release/Kuro-TV-1.5.8-win-x64-portable.zip
+npm run dist:win     # on Windows: Setup 1.5.8.exe + portable .exe in desktop/release
+```
+
+On Windows you can double-click `desktop/run-windows.cmd` (run) or
+`desktop/build-windows.cmd` (build). The web bundle is extracted from the release
+archive on first use and verified against the digest pinned in `desktop/desktop.json`.
+
+Windows builds are produced by the **Build Kuro desktop (Windows)** workflow
+(`.github/workflows/build-desktop-windows.yml`) on a real `windows-latest` runner, which
+uploads the installer, the portable `.exe` and a SHA-256 checksum file as artifacts.
+Builds are unsigned — SmartScreen warns on first launch (*More info → Run anyway*).
+
+See [`desktop/README.md`](desktop/README.md) for the bridge mapping, keyboard shortcuts
+and what is Android-only (accounts, Discord RPC, offline downloads).
+
+---
+
 ## ⚠️ Disclaimer
 
 Kuro TV is purely a media player / front-end interface. It does not host, upload, or control any

@@ -17,3 +17,16 @@ google_drive/
 
 # python bytecode
 __pycache__/
+
+# desktop: extracted web bundle (rebuilt from releases/Kuro-tv-<version>-Source.zip)
+desktop/assets/
+desktop/node_modules/
+desktop/release/
+desktop/electron-*.zip
+
+# desktop: cached Electron runtimes + build output
+desktop/.cache/
+
+# rust: build output and the extracted bundle the release job stages
+rust/target/
+rust/dist/

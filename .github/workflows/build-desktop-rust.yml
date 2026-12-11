@@ -1,0 +1,176 @@
+name: Build Kuro TV (Rust, Windows)
+
+# The desktop app is a Rust binary: one window, the 1.5.8 web bundle served over
+# `kuro://`, and a native bridge replacing MainActivity's JavaScript interface.
+#
+# This workflow is the first place the code is ever compiled — the environment
+# that wrote it had no Rust toolchain — so it runs the tests first, then builds a
+# release exe, zips it with the assets it serves, and attaches both.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'rust/**'
+      - '.github/workflows/build-desktop-rust.yml'
+  pull_request:
+    paths:
+      - 'rust/**'
+      - '.github/workflows/build-desktop-rust.yml'
+
+permissions:
+  contents: write
+  pull-requests: write
+
+env:
+  CARGO_TERM_COLOR: always
+  KURO_VERSION: 1.5.8
+
+jobs:
+  test:
+    name: Tests (headless bridge)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      # Style gates are advisory: the first green build matters more than a
+      # formatting round trip, and `cargo fmt` needs the toolchain that only CI has.
+      - name: Formatting (advisory)
+        working-directory: rust
+        continue-on-error: true
+        run: cargo fmt --all --check
+
+      - name: Clippy (advisory)
+        working-directory: rust
+        continue-on-error: true
+        run: cargo clippy --no-default-features --all-targets
+
+      # Test + build output is surfaced as annotations (api.github.com), which is
+      # the only log channel reachable from the environment that wrote this code.
+      - name: Bridge tests (no window)
+        working-directory: rust
+        shell: bash
+        run: |
+          set +e
+          cargo test --no-default-features -- --test-threads=4 > test.log 2>&1
+          status=$?
+          if [ $status -ne 0 ]; then
+            grep -E -A4 "^error|^test .*FAILED|panicked at|^failures:" test.log | head -200 |
+              while IFS= read -r line; do echo "::error::$line"; done
+            tail -c 40000 test.log > /tmp/tail.log
+            jq -Rs '{body: ("Test log:\n```\n" + . + "\n```")}' /tmp/tail.log > /tmp/comment.json
+            curl -sS -X POST \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/issues/59/comments" \
+              -d @/tmp/comment.json > /dev/null
+          fi
+          exit $status
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  build:
+    name: Build exe
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      # The bundle is the signed 1.5.8 source archive, extracted the same way the
+      # Electron build did (version + SHA-256 pinned in desktop/desktop.json).
+      - name: Extract the 1.5.8 web bundle
+        working-directory: desktop
+        run: node scripts/sync-assets.cjs
+
+      # The exe is only useful next to the bundle it serves, so a build without
+      # it is a red build rather than a package that opens a blank window.
+      - name: Check the bundle is there
+        shell: bash
+        run: |
+          test -f desktop/assets/index.html || { echo "::error::desktop/assets/index.html is missing"; exit 1; }
+          test -f rust/src/player/player.html || { echo "::error::rust/src/player/player.html is missing"; exit 1; }
+          echo "assets: $(ls desktop/assets | wc -l) files"
+
+      - name: Build
+        working-directory: rust
+        shell: bash
+        run: |
+          set +e
+          cargo build --release > build.log 2>&1
+          status=$?
+          if [ $status -ne 0 ]; then
+            grep -E -A4 "^error" build.log | head -200 |
+              while IFS= read -r line; do echo "::error::$line"; done
+            tail -c 40000 build.log > /tmp/tail.log
+            jq -Rs '{body: ("Build log:\n```\n" + . + "\n```")}' /tmp/tail.log > /tmp/comment.json
+            curl -sS -X POST \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/issues/59/comments" \
+              -d @/tmp/comment.json > /dev/null
+          fi
+          exit $status
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Assemble the portable folder
+        shell: pwsh
+        run: |
+          $out = "rust/dist/Kuro TV"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          Copy-Item "rust/target/release/kuro-tv.exe" "$out/Kuro TV.exe"
+          Copy-Item -Recurse "desktop/assets" "$out/assets"
+          Copy-Item -Recurse "rust/src/player" "$out/player"
+          Copy-Item "rust/README.md" "$out/README.md" -ErrorAction SilentlyContinue
+          $zip = "rust/dist/Kuro-TV-$env:KURO_VERSION-windows-x64.zip"
+          Compress-Archive -Path "$out/*" -DestinationPath $zip -Force
+          (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower() + "  " + (Split-Path $zip -Leaf) |
+            Out-File "$zip.sha256" -Encoding ascii
+          Get-Item "$out/Kuro TV.exe" | Select-Object Name, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kuro-tv-windows-x64
+          path: |
+            rust/dist/Kuro-TV-${{ env.KURO_VERSION }}-windows-x64.zip
+            rust/dist/Kuro-TV-${{ env.KURO_VERSION }}-windows-x64.zip.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      # A manual run also publishes the zip to a release, so the exe has a
+      # permanent public URL instead of a 30-day artifact.
+      - name: Publish to the desktop release
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: v${{ env.KURO_VERSION }}-rust
+        run: |
+          set -e
+          zip="rust/dist/Kuro-TV-$KURO_VERSION-windows-x64.zip"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" \
+              --title "Kuro TV $KURO_VERSION (Rust desktop)" \
+              --notes "Native Windows build: one window, in-app sign-in, no Electron. Portable — unzip and run \`Kuro TV.exe\`." \
+              --prerelease
+          fi
+          gh release upload "$TAG" "$zip" "$zip.sha256" --clobber
