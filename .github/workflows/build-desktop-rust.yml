@@ -21,6 +21,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: write
 
 env:
   CARGO_TERM_COLOR: always
@@ -63,10 +64,19 @@ jobs:
           cargo test --no-default-features -- --test-threads=4 > test.log 2>&1
           status=$?
           if [ $status -ne 0 ]; then
-            grep -E -A4 "^error|^test .*FAILED|panicked at|^failures:" test.log | head -120 |
+            grep -E -A4 "^error|^test .*FAILED|panicked at|^failures:" test.log | head -200 |
               while IFS= read -r line; do echo "::error::$line"; done
+            tail -c 40000 test.log > /tmp/tail.log
+            jq -Rs '{body: ("Test log:\n```\n" + . + "\n```")}' /tmp/tail.log > /tmp/comment.json
+            curl -sS -X POST \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/issues/59/comments" \
+              -d @/tmp/comment.json > /dev/null
           fi
           exit $status
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   build:
     name: Build exe
@@ -99,10 +109,19 @@ jobs:
           cargo build --release > build.log 2>&1
           status=$?
           if [ $status -ne 0 ]; then
-            grep -E -A4 "^error" build.log | head -150 |
+            grep -E -A4 "^error" build.log | head -200 |
               while IFS= read -r line; do echo "::error::$line"; done
+            tail -c 40000 build.log > /tmp/tail.log
+            jq -Rs '{body: ("Build log:\n```\n" + . + "\n```")}' /tmp/tail.log > /tmp/comment.json
+            curl -sS -X POST \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/issues/59/comments" \
+              -d @/tmp/comment.json > /dev/null
           fi
           exit $status
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Assemble the portable folder
         shell: pwsh
