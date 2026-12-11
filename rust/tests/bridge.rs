@@ -486,7 +486,7 @@ fn email_login_enforces_length_and_stores_a_salted_record() {
     let (bridge, _dir) = bridge();
     assert!(bridge.accounts.email_login("a@b.test", "short", true).is_err());
     let created = bridge.accounts.email_login("a@b.test", "correct horse", true).unwrap();
-    assert!(created["message"].as_str().is_ok());
+    assert!(created["message"].as_str().is_some());
     // Plaintext never lands in the store.
     let record = bridge.store.get("local.email.record.v1").expect("record");
     let text = record.to_string();
