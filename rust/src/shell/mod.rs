@@ -1118,6 +1118,11 @@ fn close_player(shell: &Shell) {
     let _ = shell.webview.evaluate_script("window.history.back();");
 }
 
+/// A provider that refuses to sign in inside an embedded view (Google, and any
+/// page that detects the missing `window.opener`) leaves the user stuck, so the
+/// overlay always offers the system browser as a second path.
+const SIGN_IN_BROWSER_HINT: &str = "Providers can refuse an in-app sign-in page. Choose 'Open in browser' to finish there, then come back to Kuro: the sign-in is picked up automatically.";
+
 fn open_sign_in(shell: &Shell, url: &str) {
     if url.is_empty() || url.len() > 4096 {
         return;
@@ -1132,27 +1137,43 @@ fn open_sign_in(shell: &Shell, url: &str) {
         .with_bounds(inset(shell))
         .with_user_agent(EMBED_UA)
         .with_devtools(cfg!(debug_assertions))
-        .with_navigation_handler(move |target| match oauth_callback(&target) {
-            Some(callback) => {
-                let _ = proxy.send_event(UserEvent::SignInCallback(callback));
-                false
-            }
-            None => true,
-        })
         .with_new_window_req_handler(|target, _features| {
+            // A provider that insists on a popup gets it in the system browser,
+            // which is a flow it accepts.
             open_external(&target);
             wry::NewWindowResponse::Deny
         });
+    // `with_navigation_handler` is only reachable on Windows by
+    // `build_as_child`, and the OAuth return comes from a page navigation, so
+    // the handler must be attached before build.
+    let builder = builder.with_navigation_handler(move |target| match oauth_callback(&target) {
+        Some(callback) => {
+            let _ = proxy.send_event(UserEvent::SignInCallback(callback));
+            false
+        }
+        None => true,
+    });
     match builder.build_as_child(&shell.window) {
         Ok(view) => {
             let _ = view.focus();
             shell.sign_in.replace(Some(view));
+            // The overlay covers the app, so the app itself says how to recover
+            // if this page cannot finish (a provider may refuse embedded views).
+            let _ = shell.webview.evaluate_script(&format!(
+                "window.__kuroToast && window.__kuroToast({})",
+                json_quote(SIGN_IN_BROWSER_HINT)
+            ));
         }
         Err(error) => {
+            // The in-window view could not be created: hand the page to the
+            // browser instead of failing, so sign-in still completes there.
+            open_external(url);
             let _ = shell.webview.evaluate_script(&format!(
-                "window.kuroAccountEvent && window.kuroAccountEvent({{error:{}}})",
-                json_quote(&format!("The sign-in page could not open inside Kuro ({error})."))
+                "window.__kuroNotice && window.__kuroNotice({}, {})",
+                json_quote("Sign-in opened in your browser"),
+                json_quote(SIGN_IN_BROWSER_HINT)
             ));
+            let _ = error;
         }
     }
 }

@@ -30,7 +30,11 @@ pub const MAL_REDIRECT: &str = "app.lovelycrxshx.kuro://oauth/mal";
 /// Discord only accepts the redirect registered on the app's developer page. Discord
 /// rejects an unregistered `app.lovelycrxshx.kuro://…` with *"Invalid OAuth2
 /// redirect_uri"* — the page Kuro must show instead of a dead end.
-pub const DISCORD_REDIRECT: &str = "app.lovelycrxshx.kuro://oauth/discord";
+/// What Discord's own app (the one Android's SDK registers) accepts: a custom
+/// scheme built from the application id. Discord does *not* accept Kuro's
+/// `app.lovelycrxshx.kuro://` form, which is why the hosted page answered
+/// "Invalid OAuth2 redirect_uri".
+pub const DISCORD_REDIRECT: &str = "discord-1569077670074122250:/authorize/callback";
 pub const DISCORD_HELP: &str = "https://discord.com/developers/applications";
 pub const ANILIST_PIN: &str = "https://anilist.co/api/v2/oauth/pin";
 const LOCAL_RECORD: &str = "local.email.record.v1";
@@ -61,7 +65,9 @@ fn discord_redirect_ok(value: &str) -> bool {
     if value.is_empty() || value.len() > 400 {
         return false;
     }
-    if value.starts_with("app.lovelycrxshx.kuro://oauth/discord") {
+    if value.starts_with("app.lovelycrxshx.kuro://oauth/discord")
+        || value.starts_with("discord-1569077670074122250:/authorize/callback")
+    {
         return true;
     }
     value.starts_with("https://")
@@ -374,11 +380,18 @@ impl Accounts {
                 // registered list and shows "Invalid OAuth2 redirect_uri" for
                 // anything else, so only offer the flow when the user saved a
                 // redirect their own Discord application actually registered.
-                let redirect = self
-                    .store
-                    .get_string("accounts.discord.redirect", "")
-                    .trim()
-                    .to_string();
+                let redirect = {
+                    let saved = self
+                        .store
+                        .get_string("accounts.discord.redirect", "")
+                        .trim()
+                        .to_string();
+                    if saved.is_empty() {
+                        DISCORD_REDIRECT.to_string()
+                    } else {
+                        saved
+                    }
+                };
                 if !discord_redirect_ok(&redirect) {
                     return Err(format!(
                         "Discord rejected the sign-in redirect. Add {} to your Discord application's Redirects, save it under Account setup → Discord redirect, then try again.",
@@ -422,7 +435,17 @@ impl Accounts {
     /// Handles `app.lovelycrxshx.kuro://oauth/<provider>?code=…&state=…`
     /// (or the same URL as an https redirect the provider sends back).
     pub fn oauth_callback(&self, raw: &str) -> Result<Value, String> {
-        let parsed = url::Url::parse(raw).map_err(|_| "Invalid sign-in return link.".to_string())?;
+        let raw = raw.trim();
+        // Discord's mobile redirect is `discord-<app id>:/authorize/callback`,
+        // which is not a hierarchical URL: normalise it to something `url` and
+        // the state check below can both handle.
+        let normalised = if raw.starts_with("discord-") && raw.contains(":/authorize/callback") {
+            raw.replacen(":/authorize/callback", "://discord/oauth/discord", 1)
+        } else {
+            raw.to_string()
+        };
+        let parsed = url::Url::parse(&normalised)
+            .map_err(|_| "Invalid sign-in return link.".to_string())?;
         let provider = parsed
             .path_segments()
             .and_then(|mut segments| segments.next_back())
