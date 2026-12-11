@@ -540,12 +540,7 @@ pub fn parse_feed(xml: &str, feed: &Feed) -> Result<Vec<Value>, String> {
         return Err("Feed too large".into());
     }
     let cleaned = xml.trim_start_matches('\u{feff}').to_string();
-    let root = cleaned
-        .trim_start_matches(|c: char| c.is_whitespace() || c == '<' || c == '?' || c == '!')
-        .chars()
-        .take_while(|c| c.is_ascii_alphanumeric() || *c == ':' || *c == '_' || *c == '-')
-        .collect::<String>()
-        .to_ascii_lowercase();
+    let root = document_root(&cleaned);
     let is_atom = root == "feed";
     let is_rss = root == "rss";
     let is_rdf = root.starts_with("rdf") || cleaned.to_ascii_lowercase().contains("<rdf:rdf");
@@ -632,6 +627,40 @@ pub fn parse_feed(xml: &str, feed: &Feed) -> Result<Vec<Value>, String> {
         return Err("No readable items".into());
     }
     Ok(items)
+}
+
+/// The document element's local name: skips the XML declaration, comments,
+/// doctype and any namespaced prefix, so `<rss>`, `<feed>` and `<rdf:RDF>` all
+/// report as themselves.
+fn document_root(xml: &str) -> String {
+    let mut rest = xml.trim_start();
+    loop {
+        if let Some(tail) = rest.strip_prefix("<?") {
+            match tail.find("?>") {
+                Some(end) => rest = tail[end + 2..].trim_start(),
+                None => return String::new(),
+            }
+        } else if let Some(tail) = rest.strip_prefix("<!--") {
+            match tail.find("-->") {
+                Some(end) => rest = tail[end + 3..].trim_start(),
+                None => return String::new(),
+            }
+        } else if rest.starts_with("<!") {
+            match rest.find('>') {
+                Some(end) => rest = rest[end + 1..].trim_start(),
+                None => return String::new(),
+            }
+        } else {
+            break;
+        }
+    }
+    let name: String = rest
+        .trim_start_matches('<')
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == ':' || *c == '_' || *c == '-' || *c == '.')
+        .collect();
+    let local = name.rsplit(':').next().unwrap_or("");
+    local.to_ascii_lowercase()
 }
 
 /// Returns `(body_start, body_end)` for the next `<tag>…</tag>` pair.

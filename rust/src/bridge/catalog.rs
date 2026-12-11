@@ -118,7 +118,8 @@ title{romaji english} format status episodes startDate{year month day} nextAirin
             if start < 1 {
                 return Err(invalid("Invalid calendar range"));
             }
-            if end <= start || end - start > 8 * 86400 || end > 2_147_483_647 {
+            // A calendar window is at most eight days (Android's own cap).
+            if end <= start || end - start > 8 * 86_400 || end > 2_147_483_647 {
                 return Err(invalid("Invalid calendar range"));
             }
             if !(1..=50).contains(&page) {

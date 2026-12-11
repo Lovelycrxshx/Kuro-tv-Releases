@@ -426,15 +426,15 @@ impl Bridge {
         let mut out = Map::new();
         out.insert(
             "uiScale".into(),
-            json!(clamp_f64(saved.get("uiScale").and_then(|v| v.as_f64()).unwrap_or(100.0), 75.0, 135.0)),
+            json!(clamp_f64(saved.get("uiScale").and_then(|v| v.as_f64()).unwrap_or(100.0), 75.0, 135.0) as i64),
         );
         out.insert(
             "autoNextSec".into(),
-            json!(clamp_f64(saved.get("autoNextSec").and_then(|v| v.as_f64()).unwrap_or(8.0), 3.0, 20.0)),
+            json!(clamp_f64(saved.get("autoNextSec").and_then(|v| v.as_f64()).unwrap_or(8.0), 3.0, 20.0) as i64),
         );
         out.insert(
             "upNextScale".into(),
-            json!(clamp_f64(saved.get("upNextScale").and_then(|v| v.as_f64()).unwrap_or(100.0), 80.0, 125.0)),
+            json!(clamp_f64(saved.get("upNextScale").and_then(|v| v.as_f64()).unwrap_or(100.0), 80.0, 125.0) as i64),
         );
         out
     }
@@ -453,8 +453,8 @@ impl Bridge {
             "widthDp": 0,
             "heightDp": 0,
             "autoNextEnabled": self.auto_next(),
-            "autoNextSec": display.get("autoNextSec").and_then(|v| v.as_f64()).unwrap_or(8.0),
-            "upNextScale": display.get("upNextScale").and_then(|v| v.as_f64()).unwrap_or(100.0),
+            "autoNextSec": display.get("autoNextSec").and_then(|v| v.as_i64()).unwrap_or(8),
+            "upNextScale": display.get("upNextScale").and_then(|v| v.as_i64()).unwrap_or(100),
             "physicalWidth": 0,
             "physicalHeight": 0,
         })
@@ -465,10 +465,10 @@ impl Bridge {
             args.get(index).and_then(|v| v.as_f64()).unwrap_or(fallback)
         };
         let mut display = Map::new();
-        display.insert("dpi".into(), json!(clamp_f64(number(0, 0.0), 0.0, 640.0)));
-        display.insert("uiScale".into(), json!(clamp_f64(number(1, 100.0), 75.0, 135.0)));
-        display.insert("autoNextSec".into(), json!(clamp_f64(number(2, 8.0), 3.0, 20.0)));
-        display.insert("upNextScale".into(), json!(clamp_f64(number(3, 100.0), 80.0, 125.0)));
+        display.insert("dpi".into(), json!(clamp_f64(number(0, 0.0), 0.0, 640.0) as i64));
+        display.insert("uiScale".into(), json!(clamp_f64(number(1, 100.0), 75.0, 135.0) as i64));
+        display.insert("autoNextSec".into(), json!(clamp_f64(number(2, 8.0), 3.0, 20.0) as i64));
+        display.insert("upNextScale".into(), json!(clamp_f64(number(3, 100.0), 80.0, 125.0) as i64));
         self.store.set("display", Value::Object(display));
         self.display_info()
     }

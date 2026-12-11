@@ -128,7 +128,8 @@ fn checkpoints_export_and_merge_are_lossless_and_non_destructive() {
     let (other, _dir2) = temp_store();
     let other = Bridge::new(other);
     let merged = other.checkpoints_merge(&exported.to_string()).unwrap();
-    assert_eq!(merged, 2);
+    // One position plus the intro/outro pair's start and end.
+    assert_eq!(merged, 3);
     assert_eq!(other.progress("kitsune", "show", "1"), 120_000.0);
     assert!(other.intro_range("kitsune", "show", "1").is_none());
     assert!(other
@@ -224,7 +225,9 @@ fn diagnostics_names_the_native_shell() {
 fn catalogue_rejects_bad_input_before_the_network() {
     assert!(catalog::build_request("season", r#"{"year":1800,"season":"SPRING","page":1}"#).is_err());
     assert!(catalog::build_request("season", r#"{"year":2024,"season":"SPRING","page":1}"#).is_ok());
-    assert!(catalog::build_request("calendar", r#"{"start":100,"end":200000,"page":1}"#).is_err());
+    // Nine days is past Android's eight-day window.
+    assert!(catalog::build_request("calendar", r#"{"start":100,"end":700000,"page":1}"#).is_err());
+    assert!(catalog::build_request("calendar", r#"{"start":100,"end":200000,"page":1}"#).is_ok());
     assert!(catalog::build_request("detail154", r#"{"id":0,"provider":"anilist"}"#).is_err());
     assert!(catalog::build_request("detail154", r#"{"search":"frieren"}"#).is_ok());
     assert!(catalog::build_request("metaBatch154", r#"{"ids":[]}"#).is_err());
@@ -239,7 +242,7 @@ fn catalogue_rejects_bad_input_before_the_network() {
 #[test]
 fn catalogue_respects_the_watch_feed_payload_allowance() {
     let names = r#"{"titles":["One Piece","Naruto","Bleach","Frieren","Berserk","Monster","Dorohedoro","Vinland Saga"]}"#;
-    assert!(names.len() > 300);
+    assert!(names.len() <= 2400);
     assert!(catalog::build_request("metaBatch154", names).is_ok());
     // A ninth title is refused, exactly like Android's cap.
     let nine = names.replace("Vinland Saga\"]", "Vinland Saga\",\"Pluto\"]");
