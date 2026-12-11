@@ -20,7 +20,7 @@ on:
       - '.github/workflows/build-desktop-rust.yml'
 
 permissions:
-  contents: read
+  contents: write
   pull-requests: write
 
 env:
@@ -146,3 +146,22 @@ jobs:
             rust/dist/Kuro-TV-${{ env.KURO_VERSION }}-windows-x64.zip.sha256
           if-no-files-found: error
           retention-days: 30
+
+      # A manual run also publishes the zip to a release, so the exe has a
+      # permanent public URL instead of a 30-day artifact.
+      - name: Publish to the desktop release
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: v${{ env.KURO_VERSION }}-rust
+        run: |
+          set -e
+          zip="rust/dist/Kuro-TV-$KURO_VERSION-windows-x64.zip"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" \
+              --title "Kuro TV $KURO_VERSION (Rust desktop)" \
+              --notes "Native Windows build: one window, in-app sign-in, no Electron. Portable — unzip and run \`Kuro TV.exe\`." \
+              --prerelease
+          fi
+          gh release upload "$TAG" "$zip" "$zip.sha256" --clobber
