@@ -8,7 +8,7 @@
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use serde_json::{Map, Value};
 
@@ -49,12 +49,12 @@ pub fn data_dir() -> PathBuf {
 
 /// A flat key/value document persisted as one JSON object.
 ///
-/// `Clone` shares the same in-memory document (the lock is), so the bridge, the
+/// Cloning shares the same in-memory document (the `Arc`), so the bridge, the
 /// news cache and the accounts code all write through one store.
 #[derive(Clone)]
 pub struct Store {
     path: PathBuf,
-    data: Mutex<Map<String, Value>>,
+    data: Arc<Mutex<Map<String, Value>>>,
 }
 
 impl Store {
@@ -78,7 +78,7 @@ impl Store {
         }
         Store {
             path,
-            data: Mutex::new(data),
+            data: Arc::new(Mutex::new(data)),
         }
     }
 
