@@ -442,14 +442,14 @@ impl Bridge {
     /// `KuroDisplay155.infoJson()` — the page only reads these keys.
     pub fn display_info(&self) -> Value {
         let display = self.display();
-        let ui_scale = display.get("uiScale").and_then(|v| v.as_f64()).unwrap_or(100.0);
+        let ui_scale = display.get("uiScale").and_then(|v| v.as_i64()).unwrap_or(100);
         json!({
             "dpi": 0,
             "dpiMode": "system",
             "systemDpi": 160,
             "baseDpi": 160,
             "uiScale": ui_scale,
-            "effectiveDpi": (160.0 * (ui_scale / 100.0)).round(),
+            "effectiveDpi": (160.0 * (ui_scale as f64 / 100.0)).round() as i64,
             "widthDp": 0,
             "heightDp": 0,
             "autoNextEnabled": self.auto_next(),
