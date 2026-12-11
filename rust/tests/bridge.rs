@@ -275,6 +275,79 @@ fn news_plain_text_strips_markup_and_entities() {
 }
 
 #[test]
+fn news_keeps_items_after_a_malformed_block() {
+    // A publisher once shipped an unclosed <item>; the parser used to stop at it
+    // and report only what came before.
+    let rss = r#"<?xml version="1.0"?><rss><channel>
+      <item><title>First</title><link>https://animecorner.me/first/</link>
+        <description>one</description><pubDate>Wed, 02 Oct 2024 13:00:00 +0000</pubDate></item>
+      <item><title>Broken</title><link>https://animecorner.me/broken/</description>
+      <item><title>Third</title><link>https://animecorner.me/third/</link>
+        <description>three</description><pubDate>Thu, 03 Oct 2024 13:00:00 +0000</pubDate></item>
+    </channel></rss>"#;
+    let items = news::parse_feed(rss, &news::FEEDS[1]).expect("items");
+    assert!(items.len() >= 2, "kept {} items", items.len());
+    assert_eq!(items[0]["title"], "First");
+}
+
+#[test]
+fn news_uses_content_encoded_and_body_images() {
+    let rss = r#"<rss><channel><item>
+      <title>WordPress style</title>
+      <link>https://animecorner.me/wp/</link>
+      <content:encoded><![CDATA[<p>Body text</p><img src="https://cdn.myanimelist.net/a.jpg">]]></content:encoded>
+      <pubDate>Wed, 02 Oct 2024 13:00:00 +0000</pubDate>
+    </item></channel></rss>"#;
+    let items = news::parse_feed(rss, &news::FEEDS[1]).expect("items");
+    assert_eq!(items[0]["summary"], "Body text");
+    assert_eq!(items[0]["image"], "https://cdn.myanimelist.net/a.jpg");
+}
+
+#[test]
+fn adult_metadata_is_a_real_query_not_an_error() {
+    // The page hides anything it cannot classify, so an error here left the show
+    // screen spinning forever. It must build a valid AniList query instead.
+    let query = catalog::adult_query(r#"{"anilist":[1,2],"mal":[21]}"#).expect("query");
+    assert!(query.contains("id_in:$a"), "{query}");
+    assert!(query.contains("idMal_in:$m"), "{query}");
+    assert!(query.contains("isAdult"), "{query}");
+    // Refused shapes stay refused.
+    assert!(catalog::adult_query(r#"{"anilist":[0]}"#).is_err());
+    assert!(catalog::adult_query(r#"{"anilist":[],"mal":[]}"#).is_err());
+    assert!(catalog::adult_query(r#"{"anilist":["x"]}"#).is_err());
+    let many = serde_json::json!({ "anilist": (1..=51).collect::<Vec<i32>>() }).to_string();
+    assert!(catalog::adult_query(&many).is_err());
+}
+
+#[test]
+fn discord_begin_refuses_an_unregistered_redirect() {
+    let (bridge, _dir) = bridge();
+    // No redirect saved yet: Discord would answer "Invalid OAuth2 redirect_uri",
+    // so the bridge must explain instead of opening that page.
+    let error = bridge
+        .accounts
+        .handle("begin", &serde_json::json!({ "provider": "discord" }))
+        .expect_err("refused");
+    assert!(error.contains("redirect"), "{error}");
+
+    bridge
+        .accounts
+        .handle(
+            "configure",
+            &serde_json::json!({ "discordRedirect": "https://kuro.example/callback" }),
+        )
+        .expect("saved");
+    let value = bridge
+        .accounts
+        .handle("begin", &serde_json::json!({ "provider": "discord" }))
+        .expect("url");
+    assert!(value["url"]
+        .as_str()
+        .unwrap()
+        .contains("redirect_uri=https%3A%2F%2Fkuro.example%2Fcallback"));
+}
+
+#[test]
 fn news_parses_rss_and_atom_and_rejects_junk() {
     let rss = r#"<?xml version="1.0"?><rss version="2.0" xmlns:media="m">
       <channel><item>
@@ -458,6 +531,14 @@ fn account_configure_validates_public_client_ids() {
 #[test]
 fn account_begin_for_each_provider_returns_a_page_to_open_in_window() {
     let (bridge, _dir) = bridge();
+    // Discord only works with a redirect the user registered on their app.
+    bridge
+        .accounts
+        .handle(
+            "configure",
+            &serde_json::json!({ "discordRedirect": "https://kuro.example/callback" }),
+        )
+        .expect("discord redirect");
     for provider in ["mal", "discord", "anilist"] {
         let value = bridge
             .accounts

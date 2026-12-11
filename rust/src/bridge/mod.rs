@@ -514,7 +514,9 @@ impl Bridge {
                 }
             }
             "newsMetadata" => catalog::lookup_news(args.get(1).and_then(|v| v.as_str()).unwrap_or("")),
-            "adultMetadata" => Err("18+ classification is not available in the desktop build.".into()),
+            "adultMetadata" => catalog::lookup_adult(
+                args.get(1).and_then(|v| v.as_str()).unwrap_or(""),
+            ),
             "account" => {
                 let action = args.get(1).and_then(|v| v.as_str()).unwrap_or("");
                 // `begin` wants the provider; the page may send either `{provider}`
@@ -571,10 +573,10 @@ impl Bridge {
                 "Voice search".into(),
                 "Voice search needs Android's speech recogniser. Type in the search field on desktop.".into(),
             ),
-            "discordAction564" => Action::Notice(
-                "Discord Rich Presence".into(),
-                "Rich Presence needs the Discord Social SDK that ships in the Android build.".into(),
-            ),
+            // The account hub's Discord button calls this, not `account begin`.
+            // Android starts the social-SDK OAuth here (`KuroDiscordOAuth564`), so
+            // the desktop build starts its own OAuth instead of showing a dead end.
+            "discordAction564" => Action::DiscordLink(text(0)),
             "openAccountHelp" => {
                 let kind = text(0);
                 let address = match kind.as_str() {
@@ -659,6 +661,7 @@ pub enum Action {
     AccountBrowser(String),
     AccountClose,
     CopyRedirect(String),
+    DiscordLink(String),
     CheckUpdates,
     Notice(String, String),
     Noop,

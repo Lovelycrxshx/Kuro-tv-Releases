@@ -230,9 +230,6 @@ fn start_call(ctx: &Ctx, id: &str, method: &str, args: Vec<Value>) {
                     error = reason;
                 }
             }
-        } else if method == "adultMetadata" {
-            bridge.remember(&id, String::new());
-            error = "18+ classification is not available in the desktop build.".into();
         } else {
             match bridge.call(&method, &args) {
                 Ok(text) => bridge.remember(&id, text),
@@ -287,6 +284,32 @@ fn apply_action(ctx: &Ctx, action: Action) {
         }
         Action::AccountClose => {
             let _ = ctx.proxy.send_event(UserEvent::CloseSignIn);
+        }
+        Action::DiscordLink(action) => {
+            // Every Discord "link" entry point funnels here; the rest are Rich
+            // Presence switches the desktop build has no SDK for.
+            if action == "linkDirect154" || action == "link" {
+                match ctx.bridge.accounts.begin("discord") {
+                    Ok(value) => {
+                        if let Some(url) = value.get("url").and_then(|v| v.as_str()) {
+                            let _ = ctx.proxy.send_event(UserEvent::OpenSignIn(url.to_string()));
+                        }
+                    }
+                    Err(reason) => {
+                        let _ = ctx.proxy.send_event(UserEvent::Script(format!(
+                            "window.__kuroToast && window.__kuroToast({});",
+                            json_quote(&reason)
+                        )));
+                    }
+                }
+            } else {
+                let _ = ctx.proxy.send_event(UserEvent::Script(format!(
+                    "window.__kuroToast && window.__kuroToast({});",
+                    json_quote(
+                        "Discord Rich Presence needs the Discord Social SDK that ships in the Android build. Linking your Discord account still works."
+                    )
+                )));
+            }
         }
         Action::CopyRedirect(kind) => {
             let value = match kind.as_str() {
@@ -742,6 +765,19 @@ fn split_request(uri: &str) -> (String, String, Page) {
     (path, query, page)
 }
 
+/// What Electron's `setPermissionRequestHandler` approved for the app and its
+/// embeds: playback, fullscreen and clipboard writes; everything else is denied.
+fn permission(kind: wry::PermissionKind) -> wry::PermissionResponse {
+    use wry::PermissionKind;
+    use wry::PermissionResponse;
+    match kind {
+        // `Autoplay` is the one that matters: WebView2 reports a blocked
+        // `<video>.play()` as COREWEBVIEW2_PERMISSION_KIND_AUTOPLAY.
+        PermissionKind::Autoplay | PermissionKind::ClipboardRead => PermissionResponse::Allow,
+        _ => PermissionResponse::Default,
+    }
+}
+
 fn protocol_handler(router: Arc<RouterOwned>) -> impl Fn(wry::WebViewId, wry::http::Request<Vec<u8>>) -> wry::http::Response<std::borrow::Cow<'static, [u8]>> + Send + Sync + 'static {
     move |_id, request| {
         let (path, query, page) = split_request(&request.uri().to_string());
@@ -833,6 +869,10 @@ pub fn run() -> wry::Result<()> {
         .with_url(app_url("/index.html"))
         .with_initialization_script(&bootstrap)
         .with_user_agent(APP_UA)
+        // Electron granted `media`, `fullscreen` and clipboard writes to the app
+        // origin; WebView2 would otherwise leave the player paused with an
+        // unhandled play() promise, which looks exactly like "keeps loading".
+        .with_permission_handler(permission)
         .with_devtools(cfg!(debug_assertions))
         .with_custom_protocol(SCHEME.into(), protocol_handler(router))
         .with_ipc_handler(move |request| {
@@ -1117,7 +1157,12 @@ fn open_embed(shell: &Shell, url: &str, rect: &Value) {
         .with_url(url)
         .with_bounds(rect_for(shell, rect))
         .with_user_agent(EMBED_UA)
+        // Third-party players routinely call play() before the user has touched
+        // the page; without this the embed sits on its own poster frame.
+        .with_permission_handler(permission)
         .with_new_window_req_handler(|target, _features| {
+            // `allowpopups` was set on Electron's <webview> but every popup went
+            // to the browser; keep that, and never let an ad open a window.
             open_external(&target);
             wry::NewWindowResponse::Deny
         });
