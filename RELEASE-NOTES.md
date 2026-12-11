@@ -1,5 +1,8 @@
 # Kuro TV 1.5.8 · desktop
 
+**Download:** <https://github.com/Lovelycrxshx/Kuro-tv-Releases/releases/tag/v1.5.8-rust>
+— unzip, keep `assets/` and `player/` next to `Kuro TV.exe`, run it. Windows 10/11.
+
 ## Rust shell (replaces the Electron shell)
 
 The desktop app is now a single native process: **one window**, no Electron, no

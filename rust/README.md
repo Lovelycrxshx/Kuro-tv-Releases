@@ -26,6 +26,17 @@ rust/
 └─ tests/bridge.rs      headless parity tests
 ```
 
+## Download
+
+The built app is a portable folder — unzip and run `Kuro TV.exe`
+(Windows 10/11, WebView2 runtime is already there on both):
+
+**<https://github.com/Lovelycrxshx/Kuro-tv-Releases/releases/tag/v1.5.8-rust>**
+
+The archive's `assets/` and `player/` folders are the app; keep them beside the
+exe. CI rebuilds it on every push (`Build Kuro TV (Rust, Windows)`) and publishes
+on a manual run.
+
 ## Build
 
 Windows, Rust 1.77+ (stable), WebView2 runtime (present on Windows 10/11):
@@ -46,8 +57,8 @@ Tests need no window:
 cargo test --no-default-features
 ```
 
-`cargo fmt --check` and `cargo clippy --no-default-features -- -D warnings` are what
-CI runs before it builds the exe.
+`cargo fmt --check` and `cargo clippy --no-default-features` run first in CI and are
+advisory for now; the tests and the release build are the blocking gates.
 
 ## What is one window
 

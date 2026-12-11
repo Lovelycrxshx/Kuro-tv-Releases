@@ -1,4 +1,8 @@
-name: Build Kuro desktop (Windows)
+# RETIRED — the desktop app is now the Rust binary in `rust/`, built by
+# `../build-desktop-rust.yml`. This file is kept (outside the workflows root, so
+# GitHub never schedules it) as the reference for how the Electron shell packaged
+# the web bundle. Do not re-enable without moving it back up a level.
+name: Build Kuro desktop (Electron, retired)
 
 # Builds the Windows installer + portable .exe for the desktop wrapper in
 # `desktop/`. It runs the same unmodified web bundle that ships in the Android
