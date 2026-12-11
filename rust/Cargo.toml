@@ -1,5 +1,9 @@
 [package]
 name = "kuro-tv"
+# Windows icon + VERSIONINFO are produced by build.rs (embed-resource), so the exe
+# carries the metadata the Electron build stamped with its own PE writer. The key
+# belongs here, not under [[bin]] — Cargo ignores it there with a warning.
+build = "build.rs"
 version = "1.5.8"
 edition = "2021"
 rust-version = "1.77"
@@ -11,10 +15,6 @@ default-run = "kuro-tv"
 [[bin]]
 name = "kuro-tv"
 path = "src/main.rs"
-
-# Windows icon + VERSIONINFO live in `build.rs` (embed-resource), so the exe has
-# the same metadata the Electron build stamped with its own PE writer.
-build = "build.rs"
 
 [build-dependencies]
 embed-resource = { version = "3" }

@@ -328,6 +328,18 @@ fn apply_action(ctx: &Ctx, action: Action) {
         Action::SettingsAction(name) => settings_action(ctx, &name),
         Action::BackupFile(mode, payload) => backup(ctx, &mode, &payload),
         Action::PickProfileImage(kind) => pick_image(ctx, &kind),
+        Action::WatchSearchSelected(payload, token) => {
+            // Validate exactly like MainActivity: known source, https, matching
+            // host, no credentials or port. Then close the player and replay the
+            // item into the library, which is what opens the new show.
+            let _ = token;
+            if let Some(found) = validated_search_item(&payload) {
+                let _ = ctx.proxy.send_event(UserEvent::Script(format!(
+                    "window.kuroWatchSearchResult && window.kuroWatchSearchResult({});",
+                    json_quote(&found)
+                )));
+            }
+        }
         Action::VerifyLibrary11 => {
             let _ = ctx.proxy.send_event(UserEvent::OpenSignIn("https://www.miruro.cx/".into()));
         }
@@ -763,6 +775,46 @@ fn split_request(uri: &str) -> (String, String, Page) {
         Page::Library
     };
     (path, query, page)
+}
+
+/// `MainActivity.Bridge.watchSearchSelected` — the item must name a known source
+/// and an https URL on that source's own host.
+fn validated_search_item(raw: &str) -> Option<String> {
+    if raw.is_empty() || raw.len() > 100_000 {
+        return None;
+    }
+    let item: Value = serde_json::from_str(raw).ok()?;
+    let title = item.get("title").and_then(|v| v.as_str()).unwrap_or("").trim();
+    let code = item.get("source").and_then(|v| v.as_str()).unwrap_or("");
+    let url = item.get("url").and_then(|v| v.as_str()).unwrap_or("");
+    let expected = match code {
+        "ms" => "hianime.ms",
+        "dk" => "hianime.dk",
+        "nine" => "9anime.or.at",
+        "zoro" => "zorotv.ba",
+        "ani" => "aniwaves.ru",
+        "salt" => "animesalt.cx",
+        "flix" => "hianimeq.top",
+        "zenkai" => "www.zenkaitv.com",
+        "aw" => "aniwatch.co.at",
+        "miruro" => "www.miruro.cx",
+        "kitsune" => "kitsunee.moe",
+        "paradise" => "api.animeparadise.moe",
+        _ => return None,
+    };
+    if title.is_empty() {
+        return None;
+    }
+    let parsed = url::Url::parse(url).ok()?;
+    if parsed.scheme() != "https"
+        || parsed.host_str() != Some(expected)
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.port().is_some()
+    {
+        return None;
+    }
+    Some(raw.to_string())
 }
 
 /// What Electron's `setPermissionRequestHandler` approved for the app and its

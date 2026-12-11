@@ -307,10 +307,13 @@ fn news_uses_content_encoded_and_body_images() {
 fn adult_metadata_is_a_real_query_not_an_error() {
     // The page hides anything it cannot classify, so an error here left the show
     // screen spinning forever. It must build a valid AniList query instead.
-    let query = catalog::adult_query(r#"{"anilist":[1,2],"mal":[21]}"#).expect("query");
+    let body = catalog::adult_query(r#"{"anilist":[1,2],"mal":[21]}"#).expect("query");
+    let query = body["query"].as_str().expect("query text");
     assert!(query.contains("id_in:$a"), "{query}");
     assert!(query.contains("idMal_in:$m"), "{query}");
     assert!(query.contains("isAdult"), "{query}");
+    assert_eq!(body["variables"]["a"], json!([1, 2]));
+    assert_eq!(body["variables"]["m"], json!([21]));
     // Refused shapes stay refused.
     assert!(catalog::adult_query(r#"{"anilist":[0]}"#).is_err());
     assert!(catalog::adult_query(r#"{"anilist":[],"mal":[]}"#).is_err());

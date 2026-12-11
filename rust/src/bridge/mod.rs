@@ -554,6 +554,10 @@ impl Bridge {
             "openExternal" => Action::OpenExternal(text(0)),
             "openNewsUrl" => Action::OpenExternal(text(0)),
             "verifyLibrary11" => Action::VerifyLibrary11,
+            // Picking a search result while the player is open: Android closes the
+            // player and hands the validated item back to the library. Dropping
+            // this made in-player search look broken.
+            "watchSearchSelected" => Action::WatchSearchSelected(text(0), text(1)),
             "backupFile560" => Action::BackupFile(text(0), text(1)),
             "pickProfileImage155" => Action::PickProfileImage(text(0)),
             "settingsAction560" => Action::SettingsAction(text(0)),
@@ -562,7 +566,7 @@ impl Bridge {
             "copyAccountRedirect" => Action::CopyRedirect(text(0)),
             "updateButton15" | "updates572" => Action::CheckUpdates,
             "dismissEntry15" | "forgetDeadHosts610" | "profileArt581" | "profileHeader560"
-            | "watchMenuNavigate560" | "watchSearchClosed" | "watchSearchSelected"
+            | "watchMenuNavigate560" | "watchSearchClosed"
             | "watchAccountClosed" | "watchNewsClosed" | "setDiscordRpcEnabled563"
             | "setNewsAlerts" | "previewAutoNext155" | "focusPlayer" => Action::Noop,
             "openDisplayDialog155" => Action::Notice(
@@ -655,6 +659,7 @@ pub enum Action {
     AddServers(String, String),
     OpenExternal(String),
     VerifyLibrary11,
+    WatchSearchSelected(String, String),
     BackupFile(String, String),
     PickProfileImage(String),
     SettingsAction(String),
