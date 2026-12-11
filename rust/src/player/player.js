@@ -30,6 +30,7 @@
     onPayload() {},
     onServers() {},
     onCommand() {},
+    onEmbedFailed() {},
     progress(data) {
       post({ type: 'progress', ...data });
     },
@@ -888,6 +889,19 @@
     else if (data.command === 'previous') goPrevious();
     else if (data.command === 'pip') $('#pip').click();
     else if (data.command === 'pause') video.pause();
+  });
+
+  bridge.onEmbedFailed((message) => {
+    showSpinner(false);
+    state.mode = 'none';
+    showOverlay(
+      'This server did not load',
+      String(message || 'The third-party player could not open inside Kuro.'),
+      [
+        { label: 'Retry', primary: true, run: () => playServer(state.serverIndex) },
+        { label: 'Open in browser', run: () => bridge.external(state.server ? state.server.url : '') },
+      ]
+    );
   });
 
   window.addEventListener('beforeunload', () => {

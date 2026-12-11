@@ -562,7 +562,7 @@ impl Bridge {
             "dismissEntry15" | "forgetDeadHosts610" | "profileArt581" | "profileHeader560"
             | "watchMenuNavigate560" | "watchSearchClosed" | "watchSearchSelected"
             | "watchAccountClosed" | "watchNewsClosed" | "setDiscordRpcEnabled563"
-            | "setNewsAlerts" | "previewAutoNext155" => Action::Noop,
+            | "setNewsAlerts" | "previewAutoNext155" | "focusPlayer" => Action::Noop,
             "openDisplayDialog155" => Action::Notice(
                 "Display & UI size".into(),
                 "UI size, the auto-next delay and the Up Next card scale live in Settings → Display & auto-play next.".into(),

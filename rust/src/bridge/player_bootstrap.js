@@ -78,6 +78,8 @@
     onPayload: function (callback) { return on('payload', callback); },
     onServers: function (callback) { return on('servers', callback); },
     onCommand: function (callback) { return on('command', callback); },
+    /* The shell could not create the child view for a third-party player. */
+    onEmbedFailed: function (callback) { return on('embedFailed', callback); },
     progress: function (data) { post('progress', data); },
     intro: function (data) { post('intro', data); },
     outro: function (data) { post('outro', data); },
@@ -91,7 +93,8 @@
     /* In-window embedding: a child webview, not a <webview> and not a window. */
     embedOpen: function (url, rect) { post('embed', { action: 'open', url: url, rect: rect }); },
     embedMove: function (rect) { post('embed', { action: 'move', rect: rect }); },
-    embedClose: function () { post('embed', { action: 'close' }); }
+    embedClose: function () { post('embed', { action: 'close' }); },
+    __embedFailed: function (message) { emit('embedFailed', message); }
   };
 
   Object.defineProperty(window, 'KuroPlayer', { value: KuroPlayer, writable: false, configurable: false });

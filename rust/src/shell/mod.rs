@@ -1051,14 +1051,17 @@ fn open_sign_in(shell: &Shell, url: &str) {
             open_external(&target);
             wry::NewWindowResponse::Deny
         });
-    if let Ok(view) = builder.build_as_child(&shell.window) {
-        let _ = view.focus();
-        shell.sign_in.replace(Some(view));
-    } else {
-        let _ = shell.webview.evaluate_script(&format!(
-            "window.kuroAccountEvent && window.kuroAccountEvent({{error:{}}})",
-            json_quote("The sign-in page could not open inside Kuro.")
-        ));
+    match builder.build_as_child(&shell.window) {
+        Ok(view) => {
+            let _ = view.focus();
+            shell.sign_in.replace(Some(view));
+        }
+        Err(error) => {
+            let _ = shell.webview.evaluate_script(&format!(
+                "window.kuroAccountEvent && window.kuroAccountEvent({{error:{}}})",
+                json_quote(&format!("The sign-in page could not open inside Kuro ({error})."))
+            ));
+        }
     }
 }
 
@@ -1133,9 +1136,18 @@ fn open_embed(shell: &Shell, url: &str, rect: &Value) {
         headers.insert("Referer", referer);
         builder = builder.with_headers(headers);
     }
-    if let Ok(view) = builder.build_as_child(&shell.window) {
-        let _ = view.focus();
-        shell.embed.replace(Some(view));
+    match builder.build_as_child(&shell.window) {
+        Ok(view) => {
+            let _ = view.focus();
+            shell.embed.replace(Some(view));
+        }
+        Err(error) => {
+            // The player must learn the embed failed, or it spins forever.
+            let _ = shell.webview.evaluate_script(&format!(
+                "window.KuroPlayer && window.KuroPlayer.__embedFailed && window.KuroPlayer.__embedFailed({})",
+                json_quote(&error.to_string())
+            ));
+        }
     }
 }
 
