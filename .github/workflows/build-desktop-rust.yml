@@ -101,6 +101,15 @@ jobs:
         working-directory: desktop
         run: node scripts/sync-assets.cjs
 
+      # The exe is only useful next to the bundle it serves, so a build without
+      # it is a red build rather than a package that opens a blank window.
+      - name: Check the bundle is there
+        shell: bash
+        run: |
+          test -f desktop/assets/index.html || { echo "::error::desktop/assets/index.html is missing"; exit 1; }
+          test -f rust/src/player/player.html || { echo "::error::rust/src/player/player.html is missing"; exit 1; }
+          echo "assets: $(ls desktop/assets | wc -l) files"
+
       - name: Build
         working-directory: rust
         shell: bash
