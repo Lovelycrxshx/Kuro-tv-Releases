@@ -2,7 +2,7 @@
   "name": "kuro-tv-desktop",
   "productName": "Kuro TV",
   "version": "1.5.8",
-  "description": "Kuro TV for desktop — the same open-source anime client, wrapped for Windows, macOS and Linux.",
+  "description": "Kuro TV for desktop \u2014 the same open-source anime client, wrapped for Windows, macOS and Linux.",
   "license": "GPL-3.0",
   "author": {
     "name": "Kuro",
@@ -23,12 +23,15 @@
     "dist:win": "electron-builder --win",
     "dist:mac": "electron-builder --mac",
     "dist:linux": "electron-builder --linux",
-    "test": "node --test test/bridge.test.cjs test/shell.test.cjs",
+    "test": "node --test test/bridge.test.cjs test/shell.test.cjs test/pe.test.cjs test/portable.test.cjs",
     "predist": "node scripts/sync-assets.cjs --quiet",
     "predist:win": "node scripts/sync-assets.cjs --quiet",
     "predist:mac": "node scripts/sync-assets.cjs --quiet",
     "predist:linux": "node scripts/sync-assets.cjs --quiet",
-    "pack-zip": "node scripts/pack.cjs"
+    "pack-zip": "node scripts/pack.cjs",
+    "portable:win": "node scripts/build-windows-portable.cjs",
+    "icons": "node scripts/make-ico.cjs",
+    "presync-assets": "node scripts/make-ico.cjs"
   },
   "devDependencies": {
     "electron": "^33.2.1",
@@ -37,7 +40,7 @@
   "build": {
     "appId": "app.lovelycrxshx.kuro.desktop",
     "productName": "Kuro TV",
-    "copyright": "GPL-3.0 · Kuro",
+    "copyright": "GPL-3.0 \u00b7 Kuro",
     "directories": {
       "output": "release",
       "buildResources": "build"
@@ -64,13 +67,16 @@
           ]
         }
       ],
-      "icon": "build/icon.png"
+      "icon": "build/icon.ico"
     },
     "nsis": {
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
-      "shortcutName": "Kuro TV"
+      "shortcutName": "Kuro TV",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico"
     },
     "mac": {
       "target": [

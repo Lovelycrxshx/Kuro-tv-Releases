@@ -109,6 +109,7 @@ jobs:
             desktop/release/*.exe
             desktop/release/*.yml
             desktop/release/*.txt
+            desktop/release/*-portable.zip
           if-no-files-found: error
           retention-days: 30
 

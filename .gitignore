@@ -23,3 +23,6 @@ desktop/assets/
 desktop/node_modules/
 desktop/release/
 desktop/electron-*.zip
+
+# desktop: cached Electron runtimes + build output
+desktop/.cache/

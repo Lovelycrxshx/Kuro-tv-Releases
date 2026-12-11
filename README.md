@@ -99,7 +99,8 @@ v1.5.8 release and the source archive are **not modified** — the desktop build
 cd desktop
 npm install          # Electron, dev-only; the app has no runtime dependencies
 npm start            # run it
-npm run dist:win     # Kuro TV Setup 1.5.8.exe + Kuro TV 1.5.8.exe in desktop/release
+npm run portable:win # Windows build from any OS: release/Kuro-TV-1.5.8-win-x64-portable.zip
+npm run dist:win     # on Windows: Setup 1.5.8.exe + portable .exe in desktop/release
 ```
 
 On Windows you can double-click `desktop/run-windows.cmd` (run) or

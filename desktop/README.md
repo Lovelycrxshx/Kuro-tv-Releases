@@ -16,7 +16,8 @@ pin, the archive in `releases/` and the extracted bundle are all the same 1.5.8.
 
 ```
 desktop/
-├── scripts/          sync-assets + a dependency-free ZIP reader
+├── scripts/          sync-assets (pinned, digest-checked), portable Windows
+│                    builder, PE resource/icon writers, ZIP reader
 ├── src/
 │   ├── main.js       Electron main process: window, https://kuro.local, player, menus
 │   ├── preload.js    window.KuroNative  →  IPC
@@ -67,6 +68,8 @@ convenience; streaming and the player window are only fully wired in the Electro
 
 ### Windows: get a real `.exe`
 
+Two ways, same app:
+
 A Windows executable has to be built on Windows — it needs the Electron Windows
 runtime, which is a 110 MB download from GitHub that only `electron-builder` on that
 machine can fetch. Two one-click files are included:
@@ -75,6 +78,19 @@ machine can fetch. Two one-click files are included:
 | --- | --- |
 | `run-windows.cmd` | installs dependencies if needed, then `npm start` — the app runs, no build |
 | `build-windows.cmd` | installs dependencies, runs `npm run dist:win`, prints the `.exe` paths |
+
+And on **any** machine, including Linux and macOS — no Windows, no wine:
+
+```sh
+npm run portable:win     # release/Kuro-TV-1.5.8-win64-portable.zip
+```
+
+That script downloads the Windows Electron runtime once (cached in `.cache/`), verifies
+the web bundle against the 1.5.8 pin, installs the app, stamps the executable with the
+product name, version and the seven-size icon (`scripts/pe-resource.cjs`, a small
+resource writer — rcedit and wine are not needed) and zips the folder. Unzip on Windows
+and run `Kuro TV\Kuro TV.exe`. A single-file `.exe` and the NSIS installer need Windows
+tooling, so those come from the CI job below.
 
 The same build runs in CI: the **Build Kuro desktop (Windows)** workflow
 (`.github/workflows/build-desktop-windows.yml`) builds on `windows-latest`, verifies the
@@ -116,7 +132,9 @@ a copy of the Android release ZIP. Roughly 9 MB, 206 files.
 
 Icons come from the APK's launcher icon (`res/drawable-nodpi/icon.png`), extracted to
 `desktop/build/icon.png` by the same script; replace that file to rebrand the window
-and installers.
+and installers. `npm run icons` regenerates `build/icon.ico` with the 256/128/64/48/32/
+24/16 px entries Windows asks for (a pure-Node PNG resampler), and the Windows builds
+stamp that icon plus the product name and version into the executable.
 
 ---
 
@@ -175,14 +193,18 @@ app's own “not available here” copy instead of breaking a screen.
 ## Tests
 
 ```sh
-npm test        # 17 checks, no Electron binary and no display needed
+npm test        # 23 checks, no Electron binary and no display needed
 ```
 
 `test/bridge.test.cjs` covers the native logic (source URL allow-list, AniList query
 shapes, progress keys and checkpoint merge, asset traversal, news parsing, store
 recovery). `test/shell.test.cjs` loads `src/main.js` against a stub `electron` module
 and drives the real IPC handlers and the `https://kuro.local` protocol handler, so a
-broken bridge contract fails in CI instead of at runtime.
+broken bridge contract fails in CI instead of at runtime — and checks the 1.5.8 pin
+(`desktop.json`, the archive in `releases/`, the extracted bundle). `test/pe.test.cjs`
+parses a stamped executable back (resource tree, icon group, version strings).
+`test/portable.test.cjs` runs the whole Windows build against a fabricated runtime ZIP
+and asserts the shipped layout, so the cross-platform build path is tested on Linux.
 
 ---
 
