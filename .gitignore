@@ -26,3 +26,7 @@ desktop/electron-*.zip
 
 # desktop: cached Electron runtimes + build output
 desktop/.cache/
+
+# rust: build output and the extracted bundle the release job stages
+rust/target/
+rust/dist/

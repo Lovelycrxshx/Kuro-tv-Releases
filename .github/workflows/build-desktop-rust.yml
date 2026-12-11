@@ -1,0 +1,105 @@
+name: Build Kuro TV (Rust, Windows)
+
+# The desktop app is a Rust binary: one window, the 1.5.8 web bundle served over
+# `kuro://`, and a native bridge replacing MainActivity's JavaScript interface.
+#
+# This workflow is the first place the code is ever compiled — the environment
+# that wrote it had no Rust toolchain — so it runs the tests first, then builds a
+# release exe, zips it with the assets it serves, and attaches both.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'rust/**'
+      - '.github/workflows/build-desktop-rust.yml'
+  pull_request:
+    paths:
+      - 'rust/**'
+      - '.github/workflows/build-desktop-rust.yml'
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  KURO_VERSION: 1.5.8
+
+jobs:
+  test:
+    name: Tests (headless bridge)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Formatting
+        working-directory: rust
+        run: cargo fmt --all --check
+
+      - name: Clippy
+        working-directory: rust
+        run: cargo clippy --no-default-features --all-targets -- -D warnings
+
+      - name: Bridge tests (no window)
+        working-directory: rust
+        run: cargo test --no-default-features -- --test-threads=4
+
+  build:
+    name: Build exe
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      # The bundle is the signed 1.5.8 source archive, extracted the same way the
+      # Electron build did (version + SHA-256 pinned in desktop/desktop.json).
+      - name: Extract the 1.5.8 web bundle
+        working-directory: desktop
+        run: node scripts/sync-assets.cjs
+
+      - name: Build
+        working-directory: rust
+        run: cargo build --release --locked || cargo build --release
+
+      - name: Assemble the portable folder
+        shell: pwsh
+        run: |
+          $out = "rust/dist/Kuro TV"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          Copy-Item "rust/target/release/kuro-tv.exe" "$out/Kuro TV.exe"
+          Copy-Item -Recurse "desktop/assets" "$out/assets"
+          Copy-Item -Recurse "rust/src/player" "$out/player"
+          Copy-Item "rust/README.md" "$out/README.md" -ErrorAction SilentlyContinue
+          $zip = "rust/dist/Kuro-TV-$env:KURO_VERSION-windows-x64.zip"
+          Compress-Archive -Path "$out/*" -DestinationPath $zip -Force
+          (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower() + "  " + (Split-Path $zip -Leaf) |
+            Out-File "$zip.sha256" -Encoding ascii
+          Get-Item "$out/Kuro TV.exe" | Select-Object Name, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kuro-tv-windows-x64
+          path: |
+            rust/dist/Kuro-TV-${{ env.KURO_VERSION }}-windows-x64.zip
+            rust/dist/Kuro-TV-${{ env.KURO_VERSION }}-windows-x64.zip.sha256
+          if-no-files-found: error
+          retention-days: 30
