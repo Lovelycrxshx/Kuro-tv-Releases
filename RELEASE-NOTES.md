@@ -35,3 +35,16 @@ separate player window, no browser tabs.
   saved position.
 - Owner verification (GitHub device flow) is not ported; account setup is local to
   the machine.
+- Server embeds are guarded by the bundle's own ad script
+  (`player-ad-guard541.js`, re-injected per document). The Electron shell also
+  blocked ad hosts at the network layer; wry has no request filter, so that second
+  layer is not present.
+- `video-effects537.js` only turns on its Web Audio path when the page is served
+  from `kuro.local`; Windows serves the bundle as `kuro.localhost`, so that one
+  effect reports itself unavailable. Video-frame effects are unaffected.
+
+## If something looks wrong
+
+`%APPDATA%\Kuro TV\kuro.json` holds everything the app remembers; delete it (or
+use **Settings → Backups** first) to start clean. The exe needs the `assets/` and
+`player/` folders beside it — that is what the zip contains.

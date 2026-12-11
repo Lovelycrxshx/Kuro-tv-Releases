@@ -97,6 +97,9 @@ the token, and `anilistPin` verifies and stores it.
   `location.hostname === 'kuro.local'`; the shell serves the bundle from
   `kuro.localhost` on Windows, so that one check is expected to report "unavailable"
   there. Video-frame effects are unaffected.
+- Ad blocking for server embeds is the bundle's `player-ad-guard541.js`, injected
+  into every embed document. Electron additionally cancelled ad-host requests at
+  the network layer; wry exposes no request filter, so that is page-level only.
 
 ## Data
 
