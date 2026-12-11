@@ -22,9 +22,16 @@ fn bridge() -> (Bridge, tempfile::TempDir) {
 /* ------------------------------------------------------------- sync surface */
 
 #[test]
-fn version_matches_the_android_release() {
+fn app_version_is_the_desktop_release_and_names_the_bundle() {
     let (bridge, _dir) = bridge();
-    assert_eq!(bridge.sync("appVersion", &[]).as_deref(), Some("1.5.8"));
+    // The desktop app has its own version line; the Android web bundle it
+    // serves is still 1.5.8 and must be visible somewhere.
+    assert_eq!(
+        bridge.sync("appVersion", &[]).as_deref(),
+        Some(env!("CARGO_PKG_VERSION"))
+    );
+    assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.0");
+    assert_eq!(kuro_tv::bridge::BUNDLE_VERSION, "1.5.8");
 }
 
 #[test]
@@ -214,8 +221,9 @@ fn clearing_the_cache_zeroes_the_counter() {
 fn diagnostics_names_the_native_shell() {
     let (bridge, _dir) = bridge();
     let text = bridge.sync("diagnostics560", &[]).unwrap();
-    assert!(text.contains("Kuro.tv 1.5.8"));
-    assert!(text.contains("Kuro Desktop"));
+    // The desktop app has its own version; the bundle it serves is named too.
+    assert!(text.contains("Kuro Desktop 1.0.0"), "{text}");
+    assert!(text.contains("bundle 1.5.8"), "{text}");
     assert!(!text.contains("Electron"));
 }
 
@@ -272,6 +280,88 @@ fn news_plain_text_strips_markup_and_entities() {
     assert!(long.chars().count() <= 41);
     let scripted = news::plain("<script>alert(1)</script>safe", 100);
     assert_eq!(scripted, "safe");
+}
+
+#[test]
+fn news_keeps_items_after_a_malformed_block() {
+    // A publisher once shipped an unclosed <item>; the parser used to stop at it
+    // and report only what came before.
+    let rss = r#"<?xml version="1.0"?><rss><channel>
+      <item><title>First</title><link>https://animecorner.me/first/</link>
+        <description>one</description><pubDate>Wed, 02 Oct 2024 13:00:00 +0000</pubDate></item>
+      <item><title>Broken</title><link>https://animecorner.me/broken/</description>
+      <item><title>Third</title><link>https://animecorner.me/third/</link>
+        <description>three</description><pubDate>Thu, 03 Oct 2024 13:00:00 +0000</pubDate></item>
+    </channel></rss>"#;
+    let items = news::parse_feed(rss, &news::FEEDS[1]).expect("items");
+    assert!(items.len() >= 2, "kept {} items", items.len());
+    assert_eq!(items[0]["title"], "First");
+}
+
+#[test]
+fn news_uses_content_encoded_and_body_images() {
+    let rss = r#"<rss><channel><item>
+      <title>WordPress style</title>
+      <link>https://animecorner.me/wp/</link>
+      <content:encoded><![CDATA[<p>Body text</p><img src="https://cdn.myanimelist.net/a.jpg">]]></content:encoded>
+      <pubDate>Wed, 02 Oct 2024 13:00:00 +0000</pubDate>
+    </item></channel></rss>"#;
+    let items = news::parse_feed(rss, &news::FEEDS[1]).expect("items");
+    assert_eq!(items[0]["summary"], "Body text");
+    assert_eq!(items[0]["image"], "https://cdn.myanimelist.net/a.jpg");
+}
+
+#[test]
+fn adult_metadata_is_a_real_query_not_an_error() {
+    // The page hides anything it cannot classify, so an error here left the show
+    // screen spinning forever. It must build a valid AniList query instead.
+    let body = catalog::adult_query(r#"{"anilist":[1,2],"mal":[21]}"#).expect("query");
+    let query = body["query"].as_str().expect("query text");
+    assert!(query.contains("id_in:$a"), "{query}");
+    assert!(query.contains("idMal_in:$m"), "{query}");
+    assert!(query.contains("isAdult"), "{query}");
+    assert_eq!(body["variables"]["a"], json!([1, 2]));
+    assert_eq!(body["variables"]["m"], json!([21]));
+    // Refused shapes stay refused.
+    assert!(catalog::adult_query(r#"{"anilist":[0]}"#).is_err());
+    assert!(catalog::adult_query(r#"{"anilist":[],"mal":[]}"#).is_err());
+    assert!(catalog::adult_query(r#"{"anilist":["x"]}"#).is_err());
+    let many = serde_json::json!({ "anilist": (1..=51).collect::<Vec<i32>>() }).to_string();
+    assert!(catalog::adult_query(&many).is_err());
+}
+
+#[test]
+fn discord_begin_uses_the_registered_redirect_by_default() {
+    let (bridge, _dir) = bridge();
+    // With nothing saved, the flow must use Discord's own registered redirect
+    // rather than Kuro's scheme, which Discord answers "Invalid OAuth2
+    // redirect_uri" for.
+    let value = bridge
+        .accounts
+        .handle("begin", &serde_json::json!({ "provider": "discord" }))
+        .expect("url");
+    let url = value["url"].as_str().unwrap().to_string();
+    assert!(
+        url.contains("redirect_uri=discord-1569077670074122250"),
+        "{url}"
+    );
+
+    // A saved https redirect wins instead.
+    bridge
+        .accounts
+        .handle(
+            "configure",
+            &serde_json::json!({ "discordRedirect": "https://kuro.example/callback" }),
+        )
+        .expect("saved");
+    let value = bridge
+        .accounts
+        .handle("begin", &serde_json::json!({ "provider": "discord" }))
+        .expect("url");
+    assert!(value["url"]
+        .as_str()
+        .unwrap()
+        .contains("redirect_uri=https%3A%2F%2Fkuro.example%2Fcallback"));
 }
 
 #[test]
@@ -437,7 +527,13 @@ fn account_status_has_every_provider_slot() {
     }
     assert!(status["connections"].get("local").is_some());
     assert!(status["redirectMal"].as_str().unwrap().starts_with("app.lovelycrxshx.kuro://"));
-    assert!(status["redirectDiscord"].as_str().unwrap().starts_with("app.lovelycrxshx.kuro://"));
+    // Discord rejects Kuro's own scheme, so the reported redirect is the one the
+    // application actually registers.
+    assert!(status["redirectDiscord"]
+        .as_str()
+        .unwrap()
+        .starts_with("discord-"));
+    assert!(status["connections"]["discord"].get("connected").is_some());
 }
 
 #[test]
@@ -458,6 +554,14 @@ fn account_configure_validates_public_client_ids() {
 #[test]
 fn account_begin_for_each_provider_returns_a_page_to_open_in_window() {
     let (bridge, _dir) = bridge();
+    // Discord only works with a redirect the user registered on their app.
+    bridge
+        .accounts
+        .handle(
+            "configure",
+            &serde_json::json!({ "discordRedirect": "https://kuro.example/callback" }),
+        )
+        .expect("discord redirect");
     for provider in ["mal", "discord", "anilist"] {
         let value = bridge
             .accounts
@@ -518,4 +622,18 @@ fn account_dispatch_rejects_unknown_actions() {
     let (bridge, _dir) = bridge();
     assert!(bridge.accounts.handle("drop database", &json!({})).is_err());
     assert!(bridge.accounts.handle("", &json!({})).is_err());
+}
+
+#[test]
+fn failures_are_named_and_cleared() {
+    let (bridge, _dir) = bridge();
+    bridge.note_failure("get", "Source not allowed");
+    bridge.note_failure("adultMetadata", "Classification temporarily unavailable");
+    let lines = bridge.failures();
+    assert_eq!(lines.len(), 2);
+    // The panel must say which call failed; "something went wrong" is useless.
+    assert_eq!(lines[0], "Loading from the source: Source not allowed");
+    assert_eq!(lines[1], "Title check: Classification temporarily unavailable");
+    bridge.clear_failures();
+    assert!(bridge.failures().is_empty());
 }

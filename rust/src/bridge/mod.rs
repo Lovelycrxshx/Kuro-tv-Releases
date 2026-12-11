@@ -25,12 +25,20 @@ use store::{now_ms, Store};
 pub const MAX_POSITION_MS: f64 = 24.0 * 60.0 * 60.0 * 1000.0;
 pub const MAX_PENDING_RESULTS: usize = 64;
 
+/// The web bundle this build serves. The desktop app has its own version now
+/// (1.0.0), so the two must not be conflated in diagnostics.
+pub const BUNDLE_VERSION: &str = "1.5.8";
+
 pub struct Bridge {
     pub store: Store,
     pub accounts: accounts::Accounts,
     pub news: news::News,
     pub version: String,
     results: Mutex<HashMap<String, (String, u64)>>,
+    /// The last errors the page was told about, newest last. Nothing in the
+    /// bundle shows them, so the shell puts the newest one on screen instead of
+    /// leaving a blank page with no explanation.
+    failures: Mutex<Vec<String>>,
     pub cookie: Mutex<String>,
     pub platform: String,
 }
@@ -56,6 +64,7 @@ impl Bridge {
             store,
             version: env!("CARGO_PKG_VERSION").to_string(),
             results: Mutex::new(HashMap::new()),
+            failures: Mutex::new(Vec::new()),
             cookie: Mutex::new(String::new()),
             platform: platform_name().to_string(),
         }
@@ -89,6 +98,42 @@ impl Bridge {
 
     pub fn take_result(&self, id: &str) -> Option<String> {
         self.results.lock().ok()?.remove(id).map(|(text, _)| text)
+    }
+
+    /// Records an error the page was handed, and names the call it came from so
+    /// the message on screen is actionable instead of "something failed".
+    pub fn note_failure(&self, method: &str, reason: &str) {
+        let Ok(mut list) = self.failures.lock() else {
+            return;
+        };
+        let label = match method {
+            "get" => "Loading from the source",
+            "catalog573" => "Catalogue",
+            "news" | "newsMetadata" => "News",
+            "adultMetadata" => "Title check",
+            "account" => "Accounts",
+            other => other,
+        };
+        list.push(format!("{label}: {reason}"));
+        if list.len() > 4 {
+            list.remove(0);
+        }
+    }
+
+    /// The newest errors, for the shell's on-screen panel.
+    pub fn failures(&self) -> Vec<String> {
+        self.failures
+            .lock()
+            .map(|list| list.clone())
+            .unwrap_or_default()
+    }
+
+    /// A fresh page load starts with a clean failure list, otherwise a stale
+    /// message from the previous navigation would outlive its cause.
+    pub fn clear_failures(&self) {
+        if let Ok(mut list) = self.failures.lock() {
+            list.clear();
+        }
     }
 
     /* ---------------------------------------------------------- networking */
@@ -331,8 +376,9 @@ impl Bridge {
 
     pub fn diagnostics(&self) -> String {
         format!(
-            "Kuro.tv {} · Kuro Desktop {} · Rust {} · {}",
+            "Kuro Desktop {} (bundle {}) · {} · Rust {} · {}",
             self.version,
+            BUNDLE_VERSION,
             self.platform,
             rustc_channel(),
             std::env::consts::OS
@@ -514,7 +560,9 @@ impl Bridge {
                 }
             }
             "newsMetadata" => catalog::lookup_news(args.get(1).and_then(|v| v.as_str()).unwrap_or("")),
-            "adultMetadata" => Err("18+ classification is not available in the desktop build.".into()),
+            "adultMetadata" => catalog::lookup_adult(
+                args.get(1).and_then(|v| v.as_str()).unwrap_or(""),
+            ),
             "account" => {
                 let action = args.get(1).and_then(|v| v.as_str()).unwrap_or("");
                 // `begin` wants the provider; the page may send either `{provider}`
@@ -552,6 +600,10 @@ impl Bridge {
             "openExternal" => Action::OpenExternal(text(0)),
             "openNewsUrl" => Action::OpenExternal(text(0)),
             "verifyLibrary11" => Action::VerifyLibrary11,
+            // Picking a search result while the player is open: Android closes the
+            // player and hands the validated item back to the library. Dropping
+            // this made in-player search look broken.
+            "watchSearchSelected" => Action::WatchSearchSelected(text(0), text(1)),
             "backupFile560" => Action::BackupFile(text(0), text(1)),
             "pickProfileImage155" => Action::PickProfileImage(text(0)),
             "settingsAction560" => Action::SettingsAction(text(0)),
@@ -560,7 +612,7 @@ impl Bridge {
             "copyAccountRedirect" => Action::CopyRedirect(text(0)),
             "updateButton15" | "updates572" => Action::CheckUpdates,
             "dismissEntry15" | "forgetDeadHosts610" | "profileArt581" | "profileHeader560"
-            | "watchMenuNavigate560" | "watchSearchClosed" | "watchSearchSelected"
+            | "watchMenuNavigate560" | "watchSearchClosed"
             | "watchAccountClosed" | "watchNewsClosed" | "setDiscordRpcEnabled563"
             | "setNewsAlerts" | "previewAutoNext155" | "focusPlayer" => Action::Noop,
             "openDisplayDialog155" => Action::Notice(
@@ -571,10 +623,10 @@ impl Bridge {
                 "Voice search".into(),
                 "Voice search needs Android's speech recogniser. Type in the search field on desktop.".into(),
             ),
-            "discordAction564" => Action::Notice(
-                "Discord Rich Presence".into(),
-                "Rich Presence needs the Discord Social SDK that ships in the Android build.".into(),
-            ),
+            // The account hub's Discord button calls this, not `account begin`.
+            // Android starts the social-SDK OAuth here (`KuroDiscordOAuth564`), so
+            // the desktop build starts its own OAuth instead of showing a dead end.
+            "discordAction564" => Action::DiscordLink(text(0)),
             "openAccountHelp" => {
                 let kind = text(0);
                 let address = match kind.as_str() {
@@ -653,12 +705,14 @@ pub enum Action {
     AddServers(String, String),
     OpenExternal(String),
     VerifyLibrary11,
+    WatchSearchSelected(String, String),
     BackupFile(String, String),
     PickProfileImage(String),
     SettingsAction(String),
     AccountBrowser(String),
     AccountClose,
     CopyRedirect(String),
+    DiscordLink(String),
     CheckUpdates,
     Notice(String, String),
     Noop,

@@ -1,9 +1,13 @@
 [package]
 name = "kuro-tv"
-version = "1.5.8"
+# Windows icon + VERSIONINFO are produced by build.rs (embed-resource), so the exe
+# carries the metadata the Electron build stamped with its own PE writer. The key
+# belongs here, not under [[bin]] — Cargo ignores it there with a warning.
+build = "build.rs"
+version = "1.0.0"
 edition = "2021"
 rust-version = "1.77"
-description = "Kuro TV for desktop — the 1.5.8 web bundle in a single native window"
+description = "Kuro TV desktop 1.0.0 — the 1.5.8 Android web bundle in one native window"
 license = "GPL-3.0"
 repository = "https://github.com/Lovelycrxshx/Kuro-tv-Releases"
 default-run = "kuro-tv"
@@ -11,10 +15,6 @@ default-run = "kuro-tv"
 [[bin]]
 name = "kuro-tv"
 path = "src/main.rs"
-
-# Windows icon + VERSIONINFO live in `build.rs` (embed-resource), so the exe has
-# the same metadata the Electron build stamped with its own PE writer.
-build = "build.rs"
 
 [build-dependencies]
 embed-resource = { version = "3" }

@@ -344,3 +344,85 @@ pub fn lookup_news(input: &str) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
+
+/// `AdultMetadata.lookup()` — the fail-closed 18+ classifier.
+///
+/// The page keeps unknown titles *hidden*, so this must answer every request it
+/// can: returning an error makes `classifyAdded()` reject and the show screen
+/// never finishes loading. The query and its `a`/`m` aliases are identical to the
+/// Android class so the response shape matches what the page parses.
+pub fn lookup_adult(input: &str) -> Result<String, String> {
+    let body = adult_query(input)?;
+    let response = super::http::agent()
+        .post(ANILIST_ENDPOINT)
+        .header("Content-Type", "application/json; charset=utf-8")
+        .header("Accept", "application/json")
+        .header("User-Agent", "Kuro.tv/5.36 (content classification)")
+        .send_json(&body)
+        .map_err(|_| "Classification temporarily unavailable".to_string())?;
+    let status = response.status().as_u16();
+    if status != 200 {
+        return Err("Classification temporarily unavailable".into());
+    }
+    let bytes = response
+        .into_body()
+        .into_with_config()
+        .limit(700_000)
+        .read_to_vec()
+        .map_err(|_| "Classification response too large".to_string())?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// The classification request the page needs, split out so it can be tested
+/// without a network round trip.
+pub fn adult_query(input: &str) -> Result<Value, String> {
+    if input.len() > 4000 {
+        return Err("Invalid classification request".into());
+    }
+    let request: Value = serde_json::from_str(input).map_err(|_| "Invalid classification request".to_string())?;
+    let anilist = valid_id_list(request.get("anilist"))?;
+    let mal = valid_id_list(request.get("mal"))?;
+    if anilist.is_empty() && mal.is_empty() || anilist.len() + mal.len() > 50 {
+        return Err("Invalid classification request".into());
+    }
+
+    let fields = "{media(%s,type:ANIME){id idMal isAdult startDate{year} title{romaji english native} synonyms}}";
+    let mut params: Vec<String> = Vec::new();
+    let mut aliases: Vec<String> = Vec::new();
+    let mut variables = Map::new();
+    if !anilist.is_empty() {
+        params.push("$a:[Int]".into());
+        aliases.push(format!("a:Page(page:1,perPage:50){}", fields.replacen("%s", "id_in:$a", 1)));
+        variables.insert("a".into(), serde_json::json!(anilist));
+    }
+    if !mal.is_empty() {
+        params.push("$m:[Int]".into());
+        aliases.push(format!("m:Page(page:1,perPage:50){}", fields.replacen("%s", "idMal_in:$m", 1)));
+        variables.insert("m".into(), serde_json::json!(mal));
+    }
+    let query = format!("query({}){{{}}}", params.join(","), aliases.join(" "));
+    Ok(json!({ "query": query, "variables": Value::Object(variables) }))
+}
+
+/// Up to 50 unique positive ids; anything else is a refused request.
+fn valid_id_list(value: Option<&Value>) -> Result<Vec<i64>, String> {
+    let Some(Value::Array(items)) = value else {
+        return Ok(Vec::new());
+    };
+    if items.len() > 50 {
+        return Err("Too many IDs".into());
+    }
+    let mut out = Vec::new();
+    for item in items {
+        let number = item
+            .as_i64()
+            .ok_or_else(|| "Invalid ID".to_string())?;
+        if !(1..=999_999_999).contains(&number) {
+            return Err("Invalid ID".into());
+        }
+        if !out.contains(&number) {
+            out.push(number);
+        }
+    }
+    Ok(out)
+}

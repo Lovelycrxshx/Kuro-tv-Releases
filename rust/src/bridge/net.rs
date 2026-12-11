@@ -46,6 +46,9 @@ pub fn source_hosts() -> &'static HashSet<&'static str> {
             "miruro.cx",
             "kitsunee.moe",
             "api.animeparadise.moe",
+            // The page's own allow-list accepts the web origin too, and the news
+            // sheet links to it.
+            "www.animeparadise.moe",
         ]
         .into_iter()
         .collect()
@@ -54,9 +57,8 @@ pub fn source_hosts() -> &'static HashSet<&'static str> {
 
 fn allow_path(host: &str, path: &str) -> bool {
     match host {
-        "api.animeparadise.moe" => {
-            path == "/search" || is_episode_path(path)
-        }
+        "api.animeparadise.moe" => path == "/search" || is_episode_path(path),
+        "www.animeparadise.moe" => path == "/" || is_episode_path(path),
         "www.animevillage.org" => {
             path.starts_with("/api/search")
                 || (path.starts_with("/api/episodes/") && slug_ok(&path["/api/episodes/".len()..]))
@@ -243,7 +245,13 @@ pub fn compact_kitsune(json: &str) -> Result<String, String> {
 
 fn fetch_bytes(url: &Url, cookie: &str, max_bytes: usize, timeout: Duration) -> Result<(Vec<u8>, String), String> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
+        // `timeout_global` alone leaves a stalled TLS handshake hanging forever on
+        // Windows; Android's HttpURLConnection had per-phase timeouts, so mirror
+        // those and cap redirects the way it did (10).
         .timeout_global(Some(timeout))
+        .timeout_connect(Some(Duration::from_secs(12)))
+        .timeout_recv_response(Some(Duration::from_secs(20)))
+        .max_redirects(10)
         .http_status_as_error(false)
         .build()
         .into();
@@ -258,6 +266,9 @@ fn fetch_bytes(url: &Url, cookie: &str, max_bytes: usize, timeout: Duration) -> 
     if status >= 400 {
         return Err(format!("HTTP {status}"));
     }
+    // A 200 with an HTML challenge page is what the libraries answer with when
+    // they rate-limit; the page turns that into "human verification", so the
+    // body has to reach it rather than being treated as an error here.
     let content_type = response
         .headers()
         .get("content-type")
@@ -285,8 +296,19 @@ fn readable_network_error(error: &ureq::Error) -> String {
 }
 
 /// Fetches a library response and returns UTF-8 text.
+///
+/// One retry on a transport error (not on HTTP 4xx/5xx): the libraries have
+/// flaky edge nodes and Android's host-health tracking effectively did the same
+/// by forgetting a host after a failure and letting the page rotate.
 pub fn fetch_source(raw: &str, cookie: &str) -> Result<String, String> {
-    fetch_source_with(raw, cookie, MAX_SOURCE_BYTES, Duration::from_secs(25))
+    match fetch_source_with(raw, cookie, MAX_SOURCE_BYTES, Duration::from_secs(25)) {
+        Ok(text) => Ok(text),
+        Err(first) if !first.starts_with("HTTP ") && first != "Source not allowed" => {
+            fetch_source_with(raw, cookie, MAX_SOURCE_BYTES, Duration::from_secs(20))
+                .map_err(|_| first)
+        }
+        Err(error) => Err(error),
+    }
 }
 
 pub fn fetch_source_with(

@@ -506,6 +506,28 @@ fn atom_link(block: &str) -> String {
     String::new()
 }
 
+/// First http(s) `<img src>`/`data-src` in an HTML fragment, host-checked.
+fn first_body_image(html: &str) -> String {
+    let lower = html.to_ascii_lowercase();
+    let mut search = 0;
+    while let Some(found) = lower[search..].find("<img") {
+        let start = search + found;
+        let Some(end) = lower[start..].find('>') else { break };
+        let tag = &html[start..start + end + 1];
+        for name in ["src", "data-src", "data-lazy-src"] {
+            let value = attr(tag, name);
+            if !value.is_empty() {
+                let safe = safe_image(&value);
+                if !safe.is_empty() {
+                    return safe;
+                }
+            }
+        }
+        search = start + end + 1;
+    }
+    String::new()
+}
+
 fn encoded_image(block: &str) -> String {
     let Some(body) = tag_body(block, "content:encoded") else {
         return String::new();
@@ -569,10 +591,18 @@ pub fn parse_feed(xml: &str, feed: &Feed) -> Result<Vec<Value>, String> {
             continue;
         }
 
+        // `first_tag` returns the first *present* tag, so a RSS item that only
+        // carries `content:encoded` (WordPress feeds do) still gets its summary,
+        // and an Atom entry with both prefers `summary`.
         let mut description = if is_atom {
             first_tag(body, &["summary", "content"])
         } else {
-            first_tag(body, &["description", "content:encoded"])
+            let description = first_tag(body, &["description"]);
+            if description.trim().is_empty() {
+                first_tag(body, &["content:encoded"])
+            } else {
+                description
+            }
         };
         if is_atom {
             if let Some(media) = tag_body(body, "media:description") {
@@ -597,7 +627,24 @@ pub fn parse_feed(xml: &str, feed: &Feed) -> Result<Vec<Value>, String> {
             image = safe_image(&attr(&thumb, "url"));
         }
         if image.is_empty() {
+            if let Some(content) = tag_open(body, "media:content") {
+                image = safe_image(&attr(&content, "url"));
+            }
+        }
+        if image.is_empty() {
+            if let Some(enclosure) = tag_open(body, "enclosure") {
+                let kind = attr(&enclosure, "type").to_ascii_lowercase();
+                if kind.starts_with("image/") {
+                    image = safe_image(&attr(&enclosure, "url"));
+                }
+            }
+        }
+        if image.is_empty() {
             image = encoded_image(body);
+        }
+        if image.is_empty() {
+            // Last resort: the first <img> in the description body.
+            image = first_body_image(&description);
         }
 
         let guid = {
@@ -676,9 +723,27 @@ fn next_block(source: &str, tag: &str, from: usize) -> Option<(usize, usize)> {
             search = start + open.len();
             continue;
         }
-        let body_start = start + lower[start..].find('>')? + 1;
-        let end = body_start + lower[body_start..].find(&close)?;
-        return Some((body_start, end));
+        // Malformed markup must not end the feed: skip this block and keep
+        // looking. Returning `None` here used to truncate everything after the
+        // first unclosed `<item>`, which is how a single bad publisher entry
+        // blanked a whole category.
+        let Some(open_end) = lower[start..].find('>') else {
+            return None;
+        };
+        let body_start = start + open_end + 1;
+        if lower.as_bytes().get(start + open.len()..start + open_end).is_some_and(|attrs| {
+            attrs.last() == Some(&b'/')
+        }) {
+            // `<item/>` — empty entry, nothing to read.
+            search = body_start;
+            continue;
+        }
+        match lower[body_start..].find(&close) {
+            Some(offset) => return Some((body_start, body_start + offset)),
+            // Unclosed block: take the rest of the document as this item so the
+            // parser still reports what it can, then stop.
+            None => return Some((body_start, lower.len())),
+        }
     }
     None
 }

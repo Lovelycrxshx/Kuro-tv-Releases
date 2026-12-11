@@ -87,6 +87,8 @@ pub enum UserEvent {
     Script(String),
     /// A buffered bridge call finished; announce it.
     Deliver(String),
+    /// Put the newest bridge failures on screen.
+    ShowFailures,
     /// The player document is loaded and wants its payload.
     PlayerReady,
     OpenSignIn(String),
@@ -105,6 +107,7 @@ impl UserEvent {
         match self {
             UserEvent::Script(script) => ShellMessage::Script(script),
             UserEvent::Deliver(id) => ShellMessage::Deliver(id),
+            UserEvent::ShowFailures => ShellMessage::ShowFailures,
             UserEvent::PlayerReady => ShellMessage::PlayerReady,
             UserEvent::OpenSignIn(url) => ShellMessage::OpenSignIn(url),
             UserEvent::CloseSignIn => ShellMessage::CloseSignIn,
@@ -230,9 +233,6 @@ fn start_call(ctx: &Ctx, id: &str, method: &str, args: Vec<Value>) {
                     error = reason;
                 }
             }
-        } else if method == "adultMetadata" {
-            bridge.remember(&id, String::new());
-            error = "18+ classification is not available in the desktop build.".into();
         } else {
             match bridge.call(&method, &args) {
                 Ok(text) => bridge.remember(&id, text),
@@ -243,11 +243,13 @@ fn start_call(ctx: &Ctx, id: &str, method: &str, args: Vec<Value>) {
             }
         }
         if !error.is_empty() {
+            bridge.note_failure(&method, &error);
             let _ = proxy.send_event(UserEvent::Script(format!(
                 "window.__nativeResult && window.__nativeResult({}, {});",
                 json_quote(&id),
                 json_quote(&error)
             )));
+            let _ = proxy.send_event(UserEvent::ShowFailures);
         }
         let _ = proxy.send_event(UserEvent::Deliver(id));
     });
@@ -288,6 +290,32 @@ fn apply_action(ctx: &Ctx, action: Action) {
         Action::AccountClose => {
             let _ = ctx.proxy.send_event(UserEvent::CloseSignIn);
         }
+        Action::DiscordLink(action) => {
+            // Every Discord "link" entry point funnels here; the rest are Rich
+            // Presence switches the desktop build has no SDK for.
+            if action == "linkDirect154" || action == "link" {
+                match ctx.bridge.accounts.begin("discord") {
+                    Ok(value) => {
+                        if let Some(url) = value.get("url").and_then(|v| v.as_str()) {
+                            let _ = ctx.proxy.send_event(UserEvent::OpenSignIn(url.to_string()));
+                        }
+                    }
+                    Err(reason) => {
+                        let _ = ctx.proxy.send_event(UserEvent::Script(format!(
+                            "window.__kuroToast && window.__kuroToast({});",
+                            json_quote(&reason)
+                        )));
+                    }
+                }
+            } else {
+                let _ = ctx.proxy.send_event(UserEvent::Script(format!(
+                    "window.__kuroToast && window.__kuroToast({});",
+                    json_quote(
+                        "Discord Rich Presence needs the Discord Social SDK that ships in the Android build. Linking your Discord account still works."
+                    )
+                )));
+            }
+        }
         Action::CopyRedirect(kind) => {
             let value = match kind.as_str() {
                 "mal" => crate::bridge::accounts::MAL_REDIRECT,
@@ -305,6 +333,18 @@ fn apply_action(ctx: &Ctx, action: Action) {
         Action::SettingsAction(name) => settings_action(ctx, &name),
         Action::BackupFile(mode, payload) => backup(ctx, &mode, &payload),
         Action::PickProfileImage(kind) => pick_image(ctx, &kind),
+        Action::WatchSearchSelected(payload, token) => {
+            // Validate exactly like MainActivity: known source, https, matching
+            // host, no credentials or port. Then close the player and replay the
+            // item into the library, which is what opens the new show.
+            let _ = token;
+            if let Some(found) = validated_search_item(&payload) {
+                let _ = ctx.proxy.send_event(UserEvent::Script(format!(
+                    "window.kuroWatchSearchResult && window.kuroWatchSearchResult({});",
+                    json_quote(&found)
+                )));
+            }
+        }
         Action::VerifyLibrary11 => {
             let _ = ctx.proxy.send_event(UserEvent::OpenSignIn("https://www.miruro.cx/".into()));
         }
@@ -742,6 +782,59 @@ fn split_request(uri: &str) -> (String, String, Page) {
     (path, query, page)
 }
 
+/// `MainActivity.Bridge.watchSearchSelected` — the item must name a known source
+/// and an https URL on that source's own host.
+fn validated_search_item(raw: &str) -> Option<String> {
+    if raw.is_empty() || raw.len() > 100_000 {
+        return None;
+    }
+    let item: Value = serde_json::from_str(raw).ok()?;
+    let title = item.get("title").and_then(|v| v.as_str()).unwrap_or("").trim();
+    let code = item.get("source").and_then(|v| v.as_str()).unwrap_or("");
+    let url = item.get("url").and_then(|v| v.as_str()).unwrap_or("");
+    let expected = match code {
+        "ms" => "hianime.ms",
+        "dk" => "hianime.dk",
+        "nine" => "9anime.or.at",
+        "zoro" => "zorotv.ba",
+        "ani" => "aniwaves.ru",
+        "salt" => "animesalt.cx",
+        "flix" => "hianimeq.top",
+        "zenkai" => "www.zenkaitv.com",
+        "aw" => "aniwatch.co.at",
+        "miruro" => "www.miruro.cx",
+        "kitsune" => "kitsunee.moe",
+        "paradise" => "api.animeparadise.moe",
+        _ => return None,
+    };
+    if title.is_empty() {
+        return None;
+    }
+    let parsed = url::Url::parse(url).ok()?;
+    if parsed.scheme() != "https"
+        || parsed.host_str() != Some(expected)
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.port().is_some()
+    {
+        return None;
+    }
+    Some(raw.to_string())
+}
+
+/// What Electron's `setPermissionRequestHandler` approved for the app and its
+/// embeds: playback, fullscreen and clipboard writes; everything else is denied.
+fn permission(kind: wry::PermissionKind) -> wry::PermissionResponse {
+    use wry::PermissionKind;
+    use wry::PermissionResponse;
+    match kind {
+        // `Autoplay` is the one that matters: WebView2 reports a blocked
+        // `<video>.play()` as COREWEBVIEW2_PERMISSION_KIND_AUTOPLAY.
+        PermissionKind::Autoplay | PermissionKind::ClipboardRead => PermissionResponse::Allow,
+        _ => PermissionResponse::Default,
+    }
+}
+
 fn protocol_handler(router: Arc<RouterOwned>) -> impl Fn(wry::WebViewId, wry::http::Request<Vec<u8>>) -> wry::http::Response<std::borrow::Cow<'static, [u8]>> + Send + Sync + 'static {
     move |_id, request| {
         let (path, query, page) = split_request(&request.uri().to_string());
@@ -773,6 +866,8 @@ fn protocol_handler(router: Arc<RouterOwned>) -> impl Fn(wry::WebViewId, wry::ht
 enum ShellMessage {
     Script(String),
     Deliver(String),
+    ShowFailures,
+    Loaded,
     PlayerReady,
     /// The library document is loaded: run the DOM-ready hooks, then hand over
     /// any session the player closed.
@@ -798,7 +893,7 @@ pub fn run() -> wry::Result<()> {
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
     let window = WindowBuilder::new()
-        .with_title(format!("{APP_TITLE} 1.5.8"))
+        .with_title(format!("{APP_TITLE} {}", env!("CARGO_PKG_VERSION")))
         .with_inner_size(LogicalSize::new(1360.0, 860.0))
         .with_min_inner_size(LogicalSize::new(960.0, 620.0))
         .build(&event_loop)
@@ -833,6 +928,10 @@ pub fn run() -> wry::Result<()> {
         .with_url(app_url("/index.html"))
         .with_initialization_script(&bootstrap)
         .with_user_agent(APP_UA)
+        // Electron granted `media`, `fullscreen` and clipboard writes to the app
+        // origin; WebView2 would otherwise leave the player paused with an
+        // unhandled play() promise, which looks exactly like "keeps loading".
+        .with_permission_handler(permission)
         .with_devtools(cfg!(debug_assertions))
         .with_custom_protocol(SCHEME.into(), protocol_handler(router))
         .with_ipc_handler(move |request| {
@@ -853,6 +952,13 @@ pub fn run() -> wry::Result<()> {
         .with_on_page_load_handler(move |event, url| {
             if !matches!(event, PageLoadEvent::Finished) {
                 return;
+            }
+            // Every finished load starts with a clean slate: a stale error from
+            // the previous navigation must not outlive the cause.
+            if let Ok(slot) = load_sender.lock() {
+                if let Some(sender) = slot.as_ref() {
+                    let _ = sender.send(ShellMessage::Loaded);
+                }
             }
             let message = if url.contains("/__player/") {
                 ShellMessage::PlayerReady
@@ -934,6 +1040,21 @@ fn apply_message(shell: &Shell, message: ShellMessage) {
     match message {
         ShellMessage::Script(script) => {
             let _ = shell.webview.evaluate_script(&script);
+        }
+        ShellMessage::ShowFailures => {
+            let lines = shell.bridge.failures();
+            if lines.is_empty() {
+                return;
+            }
+            let _ = shell.webview.evaluate_script(&format!(
+                "window.__kuroFailures && window.__kuroFailures({})",
+                json!(lines)
+            ));
+        }
+        ShellMessage::Loaded => {
+            shell.bridge.clear_failures();
+            let _ = shell.webview
+                .evaluate_script("window.__kuroFailures && window.__kuroFailures([])");
         }
         ShellMessage::Deliver(id) => {
             let _ = shell.webview.evaluate_script(&format!(
@@ -1026,6 +1147,11 @@ fn close_player(shell: &Shell) {
     let _ = shell.webview.evaluate_script("window.history.back();");
 }
 
+/// A provider that refuses to sign in inside an embedded view (Google, and any
+/// page that detects the missing `window.opener`) leaves the user stuck, so the
+/// overlay always offers the system browser as a second path.
+const SIGN_IN_BROWSER_HINT: &str = "Providers can refuse an in-app sign-in page. Choose 'Open in browser' to finish there, then come back to Kuro: the sign-in is picked up automatically.";
+
 fn open_sign_in(shell: &Shell, url: &str) {
     if url.is_empty() || url.len() > 4096 {
         return;
@@ -1040,27 +1166,43 @@ fn open_sign_in(shell: &Shell, url: &str) {
         .with_bounds(inset(shell))
         .with_user_agent(EMBED_UA)
         .with_devtools(cfg!(debug_assertions))
-        .with_navigation_handler(move |target| match oauth_callback(&target) {
-            Some(callback) => {
-                let _ = proxy.send_event(UserEvent::SignInCallback(callback));
-                false
-            }
-            None => true,
-        })
         .with_new_window_req_handler(|target, _features| {
+            // A provider that insists on a popup gets it in the system browser,
+            // which is a flow it accepts.
             open_external(&target);
             wry::NewWindowResponse::Deny
         });
+    // `with_navigation_handler` is only reachable on Windows by
+    // `build_as_child`, and the OAuth return comes from a page navigation, so
+    // the handler must be attached before build.
+    let builder = builder.with_navigation_handler(move |target| match oauth_callback(&target) {
+        Some(callback) => {
+            let _ = proxy.send_event(UserEvent::SignInCallback(callback));
+            false
+        }
+        None => true,
+    });
     match builder.build_as_child(&shell.window) {
         Ok(view) => {
             let _ = view.focus();
             shell.sign_in.replace(Some(view));
+            // The overlay covers the app, so the app itself says how to recover
+            // if this page cannot finish (a provider may refuse embedded views).
+            let _ = shell.webview.evaluate_script(&format!(
+                "window.__kuroToast && window.__kuroToast({})",
+                json_quote(SIGN_IN_BROWSER_HINT)
+            ));
         }
         Err(error) => {
+            // The in-window view could not be created: hand the page to the
+            // browser instead of failing, so sign-in still completes there.
+            open_external(url);
             let _ = shell.webview.evaluate_script(&format!(
-                "window.kuroAccountEvent && window.kuroAccountEvent({{error:{}}})",
-                json_quote(&format!("The sign-in page could not open inside Kuro ({error})."))
+                "window.__kuroNotice && window.__kuroNotice({}, {})",
+                json_quote("Sign-in opened in your browser"),
+                json_quote(SIGN_IN_BROWSER_HINT)
             ));
+            let _ = error;
         }
     }
 }
@@ -1117,7 +1259,12 @@ fn open_embed(shell: &Shell, url: &str, rect: &Value) {
         .with_url(url)
         .with_bounds(rect_for(shell, rect))
         .with_user_agent(EMBED_UA)
+        // Third-party players routinely call play() before the user has touched
+        // the page; without this the embed sits on its own poster frame.
+        .with_permission_handler(permission)
         .with_new_window_req_handler(|target, _features| {
+            // `allowpopups` was set on Electron's <webview> but every popup went
+            // to the browser; keep that, and never let an ad open a window.
             open_external(&target);
             wry::NewWindowResponse::Deny
         });

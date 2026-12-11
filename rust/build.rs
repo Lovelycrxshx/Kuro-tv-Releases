@@ -3,7 +3,7 @@
 //! The Electron build did this with `scripts/pe-resource.cjs` (its own PE writer,
 //! because no Windows toolchain was available). A Rust build links the resource
 //! into the exe with `embed-resource`, which runs the real `rc.exe`/`windres` the
-//! MSVC toolchain already provides — so the icon, product name and 1.5.8 version
+//! MSVC toolchain already provides — so the icon, product name and desktop version
 //! show up in Explorer, the taskbar and the file's property sheet.
 //!
 //! Everywhere else this script does nothing.
@@ -57,12 +57,12 @@ BEGIN\n\
     BEGIN\n\
       VALUE \"CompanyName\", \"Kuro\\0\"\n\
       VALUE \"FileDescription\", \"Kuro TV\\0\"\n\
-      VALUE \"FileVersion\", \"1.5.8\\0\"\n\
+      VALUE \"FileVersion\", \"1.0.0\\0\"\n\
       VALUE \"InternalName\", \"kuro-tv\\0\"\n\
       VALUE \"LegalCopyright\", \"GPL-3.0 · Kuro\\0\"\n\
       VALUE \"OriginalFilename\", \"Kuro TV.exe\\0\"\n\
       VALUE \"ProductName\", \"Kuro TV\\0\"\n\
-      VALUE \"ProductVersion\", \"1.5.8\\0\"\n\
+      VALUE \"ProductVersion\", \"1.0.0\\0\"\n\
     END\n\
   END\n\
   BLOCK \"VarFileInfo\"\n\

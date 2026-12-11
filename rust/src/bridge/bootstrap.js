@@ -252,4 +252,63 @@
       notice.querySelector('p').textContent = String(body || '');
     } catch (_) {}
   };
+
+  /*
+   * Failure panel. The bundle swallows almost every bridge error: a rejected
+   * source, an unreachable host or a bad reply leaves a blank grid and no text.
+   * In a release build there are also no DevTools, so the shell has nothing to
+   * show. This paints the reason on top of the page (dismissible, and it never
+   * blocks the app underneath) so a broken screen explains itself.
+   */
+  var reportedErrors = 0;
+  function reportError(what, detail) {
+    if (reportedErrors++ > 12) return;
+    try {
+      var list = [what + ': ' + String(detail || 'unknown error')];
+      window.__kuroFailures(list);
+    } catch (_) {}
+  }
+  window.addEventListener('error', function (event) {
+    reportError('Page script failed', (event && (event.message || event.type)) || '');
+  });
+  window.addEventListener('unhandledrejection', function (event) {
+    var reason = event && event.reason;
+    reportError('Page request failed', (reason && (reason.message || reason)) || '');
+  });
+
+  window.__kuroFailures = function (lines) {
+    try {
+      var existing = document.getElementById('__kuro-failures');
+      var list = (lines || []).filter(Boolean);
+      if (!list.length) {
+        if (existing) existing.remove();
+        return;
+      }
+      if (!existing) {
+        existing = document.createElement('div');
+        existing.id = '__kuro-failures';
+        existing.style.cssText =
+          'position:fixed;left:14px;bottom:14px;z-index:2147483600;max-width:min(560px,90vw);' +
+          'background:rgba(38,10,18,.96);color:#ffd9e0;border:1px solid #7a2740;' +
+          'border-radius:14px;padding:12px 14px;font:13px/1.45 system-ui,sans-serif;' +
+          'box-shadow:0 14px 40px rgba(0,0,0,.55);pointer-events:auto';
+        (document.body || document.documentElement).appendChild(existing);
+        existing.addEventListener('click', function (event) {
+          if (event.target === existing || event.target.tagName === 'BUTTON') existing.remove();
+        });
+      }
+      var html = '<div style="display:flex;gap:10px;align-items:baseline">' +
+        '<strong style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#ff9db4">' +
+        'Kuro \u2014 what went wrong</strong>' +
+        '<button type="button" style="margin-left:auto;background:transparent;border:0;color:#ff9db4;' +
+        'font:inherit;cursor:pointer">hide</button></div><ul style="margin:8px 0 0;padding-left:18px">';
+      for (var i = 0; i < list.length; i++) {
+        var item = document.createElement('div');
+        item.textContent = String(list[i]);
+        html += '<li>' + item.innerHTML + '</li>';
+      }
+      existing.innerHTML = html + '</ul>';
+    } catch (_) {}
+  };
+
 })();

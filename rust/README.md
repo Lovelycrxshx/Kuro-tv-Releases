@@ -26,36 +26,38 @@ rust/
 └─ tests/bridge.rs      headless parity tests
 ```
 
-## Download
+## Version
 
-The built app is a portable folder — unzip and run `Kuro TV.exe`
-(Windows 10/11, WebView2 runtime is already there on both):
+**Kuro TV Desktop 1.0.0**, serving the **1.5.8** Android web bundle. The two
+numbers are separate: the app is native Rust with its own release line, while the
+UI it runs is the pinned 1.5.8 bundle (`desktop/desktop.json` holds its SHA-256).
 
-**<https://github.com/Lovelycrxshx/Kuro-tv-Releases/releases/tag/v1.5.8-rust>**
-
-The archive's `assets/` and `player/` folders are the app; keep them beside the
-exe. CI rebuilds it on every push (`Build Kuro TV (Rust, Windows)`) and publishes
-on a manual run.
-
-## Build
-
-Windows, Rust 1.77+ (stable), WebView2 runtime (present on Windows 10/11):
+## Build it yourself
 
 ```powershell
-# once: extract the pinned web bundle next to this folder
-cd ..\desktop; npm run sync-assets; cd ..\rust
-
-cargo run --release
+# Windows 10/11, Rust stable (MSVC toolchain), Node 20+, WebView2 runtime
+powershell -ExecutionPolicy Bypass -File .\build-desktop.ps1
 ```
 
-`../desktop/assets` and `src/player` are located automatically at runtime; override
+That one command extracts the pinned bundle, runs the bridge tests, builds the
+release exe, and writes `rust/dist/Kuro-TV-1.0.0-windows-x64.zip` plus its
+sha256. Nothing is uploaded anywhere.
+
+CI (`.github/workflows/build-desktop-rust.yml`) does the same on `windows-latest`
+and keeps the zip as a workflow artifact; the repository is used for sources and
+assets only, not for hosting releases.
+
+## Manual build
+
+```powershell
+cd desktop; node scripts/sync-assets.cjs; cd ..
+cd rust
+cargo build --release          # the exe
+cargo test --no-default-features   # headless bridge suite
+```
+
+`../desktop/assets` and `src/player` are found automatically at runtime; override
 with `KURO_ASSETS_DIR` / `KURO_PLAYER_DIR` if you ship them elsewhere.
-
-Tests need no window:
-
-```powershell
-cargo test --no-default-features
-```
 
 `cargo fmt --check` and `cargo clippy --no-default-features` run first in CI and are
 advisory for now; the tests and the release build are the blocking gates.
@@ -67,15 +69,18 @@ advisory for now; the tests and the release build are the blocking gates.
 | Library, search, account, settings | the main webview, `kuro://localhost/index.html` |
 | Episode player | the **same** webview, navigated to `/__player/player.html`; `history.back()` returns to the library |
 | Third-party server embeds | child webview built with `build_as_child`, positioned over `#embed-host` inside the window |
-| Provider sign-in (MAL / Discord / AniList / GitHub) | child webview overlay, inset inside the window |
+| Provider sign-in (MAL / Discord / AniList) | child webview overlay, inset inside the window |
 
-No `tao::Window` is ever created for playback, and nothing calls the OS browser
-except deliberate "open in browser" links.
+No `tao::Window` is ever created for playback. The OS browser is opened only for
+deliberate "open in browser" links, and as a fallback when a provider refuses an
+embedded sign-in page (some detect the embedded view and stop).
 
 ### How sign-in closes the loop
 
-The providers are registered with Kuro's own redirects
-(`app.lovelycrxshx.kuro://oauth/mal` and `…/oauth/discord`). WebView2 cannot load
+MyAnimeList uses Kuro's own redirect (`app.lovelycrxshx.kuro://oauth/mal`); Discord
+uses the redirect its application actually registers
+(`discord-1569077670074122250:/authorize/callback`) because Discord's hosted page
+rejects anything else with *Invalid OAuth2 redirect_uri*. WebView2 cannot load
 that scheme, so the sign-in view's navigation handler catches it before the
 navigation fails, hands the URL to `Accounts::oauth_callback`, closes the overlay,
 and posts `window.kuroAccountEvent({…})` to the page — the same event the Android
