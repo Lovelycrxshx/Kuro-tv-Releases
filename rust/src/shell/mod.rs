@@ -24,7 +24,7 @@ use std::time::Instant;
 use tao::platform::run_return::EventLoopExtRunReturn;
 
 use serde_json::{json, Value};
-use tao::dpi::{LogicalPosition, LogicalSize};
+use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoop, EventLoopProxy};
 use tao::window::{Window, WindowBuilder};
@@ -53,8 +53,8 @@ pub struct Shell {
     pub webview: WebView,
     pub bridge: Arc<Bridge>,
     pub origin: String,
-    pub sync_queue: SyncQueue,
-    pub boot: Mutex<BootState>,
+    pub sync_queue: Arc<SyncQueue>,
+    pub boot: Arc<Mutex<BootState>>,
     pub embed: RefCell<Option<WebView>>,
     pub sign_in: RefCell<Option<WebView>>,
     pub session: Mutex<Session>,
@@ -710,7 +710,7 @@ fn split_request(uri: &str) -> (String, String, Page) {
 
 fn protocol_handler(router: Arc<RouterOwned>) -> impl Fn(wry::WebViewId, wry::http::Request<Vec<u8>>) -> wry::http::Response<std::borrow::Cow<'static, [u8]>> + Send + Sync + 'static {
     move |_id, request| {
-        let (path, query, page) = split_request(request.uri());
+        let (path, query, page) = split_request(&request.uri().to_string());
         let response = router.handle(&path, &query);
         let body = if response.content_type.starts_with("text/html") {
             protocol::inject_select_view(response.body, page)
@@ -757,7 +757,7 @@ pub fn run() -> wry::Result<()> {
     let player = player_dir();
     let origin = origin();
 
-    let event_loop = EventLoop::new();
+    let event_loop = EventLoop::<UserEvent>::with_user_event();
     let proxy = event_loop.create_proxy();
     let window = WindowBuilder::new()
         .with_title(format!("{APP_TITLE} 1.5.8"))
@@ -811,7 +811,7 @@ pub fn run() -> wry::Result<()> {
             wry::NewWindowResponse::Deny
         })
         .with_on_page_load_handler(move |event, url| {
-            if event != PageLoadEvent::Finished {
+            if !matches!(event, PageLoadEvent::Finished) {
                 return;
             }
             let message = if url.contains("/__player/") {
@@ -886,6 +886,7 @@ pub fn run() -> wry::Result<()> {
             _ => {}
         }
     });
+    Ok(())
 }
 
 fn apply_message(shell: &Shell, message: ShellMessage) {

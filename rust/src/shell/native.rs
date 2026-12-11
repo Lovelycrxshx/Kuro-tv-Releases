@@ -83,9 +83,9 @@ pub fn crop(bytes: &[u8], width: u32, height: u32) -> Result<String, String> {
     }
     let cropped = image.resize_to_fill(width, height, FilterType::Lanczos3);
     let mut out = Cursor::new(Vec::new());
-    let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 82);
+    let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 82);
     cropped
-        .write_with_encoder(&mut encoder)
+        .write_with_encoder(encoder)
         .map_err(|_| "Could not prepare that image.".to_string())?;
     let encoded = out.into_inner();
     if encoded.len() > MAX_DATA_URL * 3 / 4 {
