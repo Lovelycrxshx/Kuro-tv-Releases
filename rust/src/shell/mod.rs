@@ -886,7 +886,7 @@ pub fn run() -> wry::Result<()> {
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
     let window = WindowBuilder::new()
-        .with_title(format!("{APP_TITLE} 1.5.8"))
+        .with_title(format!("{APP_TITLE} {}", env!("CARGO_PKG_VERSION")))
         .with_inner_size(LogicalSize::new(1360.0, 860.0))
         .with_min_inner_size(LogicalSize::new(960.0, 620.0))
         .build(&event_loop)

@@ -25,6 +25,10 @@ use store::{now_ms, Store};
 pub const MAX_POSITION_MS: f64 = 24.0 * 60.0 * 60.0 * 1000.0;
 pub const MAX_PENDING_RESULTS: usize = 64;
 
+/// The web bundle this build serves. The desktop app has its own version now
+/// (1.0.0), so the two must not be conflated in diagnostics.
+pub const BUNDLE_VERSION: &str = "1.5.8";
+
 pub struct Bridge {
     pub store: Store,
     pub accounts: accounts::Accounts,
@@ -331,8 +335,9 @@ impl Bridge {
 
     pub fn diagnostics(&self) -> String {
         format!(
-            "Kuro.tv {} · Kuro Desktop {} · Rust {} · {}",
+            "Kuro Desktop {} (bundle {}) · {} · Rust {} · {}",
             self.version,
+            BUNDLE_VERSION,
             self.platform,
             rustc_channel(),
             std::env::consts::OS

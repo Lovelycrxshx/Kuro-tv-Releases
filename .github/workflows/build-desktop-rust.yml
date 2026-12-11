@@ -20,12 +20,14 @@ on:
       - '.github/workflows/build-desktop-rust.yml'
 
 permissions:
-  contents: write
+  contents: read
   pull-requests: write
 
 env:
   CARGO_TERM_COLOR: always
-  KURO_VERSION: 1.5.8
+  # The desktop app's own version. The web bundle it serves stays 1.5.8 and is
+  # pinned separately in desktop/desktop.json.
+  KURO_VERSION: 1.0.0
 
 jobs:
   test:
@@ -149,28 +151,17 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: kuro-tv-windows-x64
+          name: Kuro-TV-${{ env.KURO_VERSION }}-windows-x64
           path: |
             rust/dist/Kuro-TV-${{ env.KURO_VERSION }}-windows-x64.zip
             rust/dist/Kuro-TV-${{ env.KURO_VERSION }}-windows-x64.zip.sha256
           if-no-files-found: error
           retention-days: 30
 
-      # A manual run also publishes the zip to a release, so the exe has a
-      # permanent public URL instead of a 30-day artifact.
-      - name: Publish to the desktop release
-        if: github.event_name == 'workflow_dispatch'
+      # The repository is used for sources and assets only: builds stay as
+      # workflow artifacts (30 days) and are never published as releases.
+      - name: Where the package is
         shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: v${{ env.KURO_VERSION }}-rust
         run: |
-          set -e
-          zip="rust/dist/Kuro-TV-$KURO_VERSION-windows-x64.zip"
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" \
-              --title "Kuro TV $KURO_VERSION (Rust desktop)" \
-              --notes "Native Windows build: one window, in-app sign-in, no Electron. Portable — unzip and run \`Kuro TV.exe\`." \
-              --prerelease
-          fi
-          gh release upload "$TAG" "$zip" "$zip.sha256" --clobber
+          echo "Package: rust/dist/Kuro-TV-$KURO_VERSION-windows-x64.zip" >> "$GITHUB_STEP_SUMMARY"
+          echo "Download it from this run's *Artifacts* section." >> "$GITHUB_STEP_SUMMARY"

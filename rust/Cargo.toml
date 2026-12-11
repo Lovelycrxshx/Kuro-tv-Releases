@@ -4,10 +4,10 @@ name = "kuro-tv"
 # carries the metadata the Electron build stamped with its own PE writer. The key
 # belongs here, not under [[bin]] — Cargo ignores it there with a warning.
 build = "build.rs"
-version = "1.5.8"
+version = "1.0.0"
 edition = "2021"
 rust-version = "1.77"
-description = "Kuro TV for desktop — the 1.5.8 web bundle in a single native window"
+description = "Kuro TV desktop 1.0.0 — the 1.5.8 Android web bundle in one native window"
 license = "GPL-3.0"
 repository = "https://github.com/Lovelycrxshx/Kuro-tv-Releases"
 default-run = "kuro-tv"

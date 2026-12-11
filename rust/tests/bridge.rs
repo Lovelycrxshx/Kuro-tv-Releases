@@ -214,8 +214,9 @@ fn clearing_the_cache_zeroes_the_counter() {
 fn diagnostics_names_the_native_shell() {
     let (bridge, _dir) = bridge();
     let text = bridge.sync("diagnostics560", &[]).unwrap();
-    assert!(text.contains("Kuro.tv 1.5.8"));
-    assert!(text.contains("Kuro Desktop"));
+    // The desktop app has its own version; the bundle it serves is named too.
+    assert!(text.contains("Kuro Desktop 1.0.0"), "{text}");
+    assert!(text.contains("bundle 1.5.8"), "{text}");
     assert!(!text.contains("Electron"));
 }
 
