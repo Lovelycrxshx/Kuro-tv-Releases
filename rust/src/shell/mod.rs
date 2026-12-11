@@ -58,6 +58,9 @@ pub struct Shell {
     pub embed: RefCell<Option<WebView>>,
     pub sign_in: RefCell<Option<WebView>>,
     pub session: Mutex<Session>,
+    /// `Referer` the current server expects, set by the player before it asks
+    /// for an embed (`refererFor` in the Electron shell).
+    pub referer: Arc<Mutex<String>>,
     pub proxy: EventLoopProxy<UserEvent>,
     pub started: Instant,
 }
@@ -74,6 +77,7 @@ struct Ctx {
     bridge: Arc<Bridge>,
     proxy: EventLoopProxy<UserEvent>,
     sync_queue: Arc<SyncQueue>,
+    referer: Arc<Mutex<String>>,
 }
 
 /// Work the UI thread has to do on behalf of a worker or a callback.
@@ -90,6 +94,7 @@ pub enum UserEvent {
     SignInCallback(String),
     Play(String),
     ClosePlayer,
+    Choose(u64),
     EmbedOpen(String, Value),
     EmbedMove(Value),
     EmbedClose,
@@ -106,6 +111,7 @@ impl UserEvent {
             UserEvent::SignInCallback(raw) => ShellMessage::SignInCallback(raw),
             UserEvent::Play(raw) => ShellMessage::Play(raw),
             UserEvent::ClosePlayer => ShellMessage::ClosePlayer,
+            UserEvent::Choose(index) => ShellMessage::Choose(index),
             UserEvent::EmbedOpen(url, rect) => ShellMessage::EmbedOpen(url, rect),
             UserEvent::EmbedMove(rect) => ShellMessage::EmbedMove(rect),
             UserEvent::EmbedClose => ShellMessage::EmbedClose,
@@ -181,7 +187,13 @@ fn handle_ipc(ctx: &Ctx, raw: &str) {
                 value
             )));
         }
-        "player" => player_event(ctx, &method, args.first().cloned().unwrap_or(Value::Null)),
+        // The player shim posts `{kind:'player', event:'progress', data:{…}}`; it
+        // has no `method`/`args`, so read those two fields directly.
+        "player" => {
+            let event = message.get("event").and_then(|v| v.as_str()).unwrap_or("");
+            let data = message.get("data").cloned().unwrap_or(Value::Null);
+            player_event(ctx, event, data);
+        }
         "call" => start_call(ctx, &id, &method, args),
         _ => handle_action(ctx, &id, &method, &args),
     }
@@ -522,10 +534,7 @@ fn player_event(ctx: &Ctx, event: &str, data: Value) {
         "choose" => {
             let index = data.get("index").and_then(|v| v.as_u64()).unwrap_or(u64::MAX);
             if index <= 5000 {
-                let _ = ctx.proxy.send_event(UserEvent::ClosePlayer);
-                let _ = ctx.proxy.send_event(UserEvent::Script(format!(
-                    "setTimeout(function(){{window.kuroChooseEpisode && window.kuroChooseEpisode({index})}}, 220);"
-                )));
+                let _ = ctx.proxy.send_event(UserEvent::Choose(index));
             }
         }
         "close" => {
@@ -534,6 +543,13 @@ fn player_event(ctx: &Ctx, event: &str, data: Value) {
         "external" => {
             if let Some(url) = data.as_str() {
                 open_external(url);
+            }
+        }
+        "referer" => {
+            let code = data.as_str().unwrap_or("");
+            let resolved = referer_for(code).unwrap_or_default();
+            if let Ok(mut slot) = ctx.referer.lock() {
+                *slot = resolved;
             }
         }
         "title" => {
@@ -565,6 +581,23 @@ fn player_event(ctx: &Ctx, event: &str, data: Value) {
         },
         _ => {}
     }
+}
+
+/// The `Referer` a host expects, keyed by the short code the bundle sends
+/// (`refererFor` in the Electron shell; the same eight servers).
+fn referer_for(code: &str) -> Option<String> {
+    let url = match code {
+        "ms" => "https://hianime.ms/",
+        "dk" => "https://hianime.dk/",
+        "ani" => "https://aniwaves.ru/",
+        "gogo-cv" => "https://gogoanimes.cv/",
+        "village578" => "https://www.animevillage.org/",
+        "aniwaves-tv" => "https://aniwaves.tv/",
+        "anikoto-cz" => "https://anikoto.cz/",
+        "zenkai" => "https://www.zenkaitv.com/",
+        _ => return None,
+    };
+    Some(url.to_string())
 }
 
 /* ============================================================ sign-in view */
@@ -602,16 +635,17 @@ fn inset(shell: &Shell) -> Rect {
     }
 }
 
-/// The player reports its embed area in CSS pixels; the child view works in the
-/// window's client space, so scale by the window's factor and clamp inside it.
+/// The player reports its embed area in CSS pixels, which are logical points at
+/// zoom 1 — the same space `inner_size()` reports and `set_bounds` expects, so
+/// the rect only needs clamping (no scale factor; that would double it on a
+/// 150% display).
 fn rect_for(shell: &Shell, value: &Value) -> Rect {
     let net = |key: &str| value.get(key).and_then(|v| v.as_f64()).unwrap_or(0.0);
-    let scale = shell.window.scale_factor();
     let (width, height) = inner_size(shell);
-    let x = (net("x") * scale).clamp(0.0, width);
-    let y = (net("y") * scale).clamp(0.0, height);
-    let w = if net("width") > 0.0 { net("width") * scale } else { width - x };
-    let h = if net("height") > 0.0 { net("height") * scale } else { height - y };
+    let x = net("x").clamp(0.0, width);
+    let y = net("y").clamp(0.0, height);
+    let w = if net("width") > 0.0 { net("width") } else { width - x };
+    let h = if net("height") > 0.0 { net("height") } else { height - y };
     Rect {
         position: WryPosition::new(x, y).into(),
         size: WrySize::new(w.min(width - x).max(1.0), h.min(height - y).max(1.0)).into(),
@@ -740,11 +774,15 @@ enum ShellMessage {
     Script(String),
     Deliver(String),
     PlayerReady,
+    /// The library document is loaded: run the DOM-ready hooks, then hand over
+    /// any session the player closed.
+    LibraryReady,
     OpenSignIn(String),
     CloseSignIn,
     SignInCallback(String),
     Play(String),
     ClosePlayer,
+    Choose(u64),
     EmbedOpen(String, Value),
     EmbedMove(Value),
     EmbedClose,
@@ -768,6 +806,7 @@ pub fn run() -> wry::Result<()> {
 
     let sync_queue = Arc::new(SyncQueue::default());
     let boot = Arc::new(Mutex::new(BootState::default()));
+    let referer = Arc::new(Mutex::new(String::new()));
     let router = Arc::new(RouterOwned {
         bridge: bridge.clone(),
         assets,
@@ -781,6 +820,7 @@ pub fn run() -> wry::Result<()> {
         bridge: bridge.clone(),
         proxy: proxy.clone(),
         sync_queue: sync_queue.clone(),
+        referer: referer.clone(),
     };
 
     let handler_ctx = channel_ctx.clone();
@@ -817,7 +857,7 @@ pub fn run() -> wry::Result<()> {
             let message = if url.contains("/__player/") {
                 ShellMessage::PlayerReady
             } else {
-                ShellMessage::Script(html::ON_DOM_READY.to_string())
+                ShellMessage::LibraryReady
             };
             if let Ok(slot) = load_sender.lock() {
                 if let Some(sender) = slot.as_ref() {
@@ -842,6 +882,7 @@ pub fn run() -> wry::Result<()> {
         embed: RefCell::new(None),
         sign_in: RefCell::new(None),
         session: Mutex::new(Session::default()),
+        referer,
         proxy: proxy.clone(),
         started: Instant::now(),
     };
@@ -919,10 +960,42 @@ fn apply_message(shell: &Shell, message: ShellMessage) {
                 ));
             }
         }
+        ShellMessage::LibraryReady => {
+            let _ = shell.webview.evaluate_script(html::ON_DOM_READY);
+            let (pending, choose) = shell
+                .boot
+                .lock()
+                .map(|mut boot| (boot.pending_close.take(), boot.pending_choose.take()))
+                .unwrap_or((None, None));
+            if let Some(session) = pending {
+                let _ = shell.webview.evaluate_script(&format!(
+                    "window.kuroPlayerClosed && window.kuroPlayerClosed({})",
+                    json_quote(&session)
+                ));
+            }
+            if let Some(index) = choose {
+                let _ = shell.webview.evaluate_script(&format!(
+                    "window.kuroChooseEpisode && window.kuroChooseEpisode({index})"
+                ));
+            }
+        }
         ShellMessage::OpenSignIn(url) => open_sign_in(shell, &url),
         ShellMessage::CloseSignIn => close_sign_in(shell),
         ShellMessage::SignInCallback(raw) => finish_sign_in(shell, &raw),
         ShellMessage::ClosePlayer => close_player(shell),
+        ShellMessage::Choose(index) => {
+            // Stash the choice first: `close_player` navigates back to the
+            // library, and the library's load handler delivers it there.
+            if let Ok(mut boot) = shell.boot.lock() {
+                boot.pending_choose = Some(index);
+            }
+            close_player(shell);
+            // `history.back()` is a no-op if the player was reloaded directly
+            // (F5), so navigate to the library unless already there.
+            let _ = shell.webview.evaluate_script(
+                "if (location.pathname.indexOf('/__player/') === 0 && history.length < 2) { location.href = '/index.html'; }",
+            );
+        }
         ShellMessage::EmbedOpen(url, rect) => open_embed(shell, &url, &rect),
         ShellMessage::EmbedMove(rect) => move_embed(shell, &rect),
         ShellMessage::EmbedClose => close_embed(shell),
@@ -942,13 +1015,15 @@ fn close_player(shell: &Shell) {
     if let Ok(mut boot) = shell.boot.lock() {
         boot.payload = None;
     }
-    let _ = shell.webview.evaluate_script("window.history.back();");
+    // `history.back()` unloads this document, so the callback has to be waiting
+    // on the library page before the navigation starts — the same hand-off the
+    // Electron shell made from the player window's `closed` event.
     if !session.is_empty() {
-        let _ = shell.webview.evaluate_script(&format!(
-            "setTimeout(function(){{window.kuroPlayerClosed && window.kuroPlayerClosed({})}}, 200);",
-            json_quote(&session)
-        ));
+        if let Ok(mut boot) = shell.boot.lock() {
+            boot.pending_close = Some(session.clone());
+        }
     }
+    let _ = shell.webview.evaluate_script("window.history.back();");
 }
 
 fn open_sign_in(shell: &Shell, url: &str) {
@@ -1017,12 +1092,25 @@ fn close_sign_in(shell: &Shell) {
 }
 
 
+/// The bundle's own ad guard, injected into every embed document. Electron also
+/// blocked ad hosts at the network layer; wry exposes no request filter, so the
+/// page-level guard is the whole defence here and is re-injected per navigation.
+fn ad_guard() -> Option<String> {
+    let path = assets_dir().join("player-ad-guard541.js");
+    let source = std::fs::read_to_string(path).ok()?;
+    if source.is_empty() || source.len() > 200_000 {
+        return None;
+    }
+    Some(source)
+}
+
 fn open_embed(shell: &Shell, url: &str, rect: &Value) {
     if !url.starts_with("https://") || url.len() > 4096 {
         return;
     }
     close_embed(shell);
-    let builder = WebViewBuilder::new()
+    let guard = ad_guard();
+    let mut builder = WebViewBuilder::new()
         .with_url(url)
         .with_bounds(rect_for(shell, rect))
         .with_user_agent(EMBED_UA)
@@ -1030,6 +1118,21 @@ fn open_embed(shell: &Shell, url: &str, rect: &Value) {
             open_external(&target);
             wry::NewWindowResponse::Deny
         });
+    // Initialization scripts run on every document the view creates, so the
+    // guard is re-applied after each redirect without a load handler.
+    if let Some(guard) = guard {
+        builder = builder.with_initialization_script(&guard);
+    }
+    // `with_headers` renders the initial load as `WebResourceRequested` with
+    // these headers attached; the page's own later requests are re-issued by
+    // the document itself and carry the referrer once it navigates.
+    if let Some(referer) = shell.referer.lock().ok().and_then(|r| {
+        wry::http::HeaderValue::from_bytes(r.as_bytes()).ok()
+    }) {
+        let mut headers = wry::http::HeaderMap::new();
+        headers.insert("Referer", referer);
+        builder = builder.with_headers(headers);
+    }
     if let Ok(view) = builder.build_as_child(&shell.window) {
         let _ = view.focus();
         shell.embed.replace(Some(view));

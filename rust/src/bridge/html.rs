@@ -41,10 +41,12 @@ pub fn player_bootstrap() -> &'static str {
 /// `dom-ready` + `did-finish-load` hooks.
 pub const ON_DOM_READY: &str = "window.kuroSyncDesktopSite154 && window.kuroSyncDesktopSite154(true);\
 window.kuroSyncDisplay155 && window.kuroSyncDisplay155();\
-window.kuroRestoreStartup560 && window.kuroRestoreStartup560();";
+window.kuroRestoreStartup560 && window.kuroRestoreStartup560();\
+window.__kuroLibraryReady = true;";
 
 /// The same hook for the player document: `video-effects537.js` only enables its
 /// own-origin audio path for `https://kuro.local/stream-player.html`, so the player
 /// is told it is the real app and not an embed.
-pub const ON_PLAYER_READY: &str = "document.documentElement && document.documentElement.setAttribute('data-kuro-shell','rust');";
+pub const ON_PLAYER_READY: &str = "document.documentElement && document.documentElement.setAttribute('data-kuro-shell','rust');\
+window.__kuroPlayerReady = true;";
 

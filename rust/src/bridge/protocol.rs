@@ -91,6 +91,13 @@ impl SyncQueue {
 #[derive(Default)]
 pub struct BootState {
     pub payload: Option<Value>,
+    /// Session the player closed, waiting for the library document to load so
+    /// `kuroPlayerClosed(session)` lands on a live page.
+    pub pending_close: Option<String>,
+    /// Episode index the player asked for (`choose`), delivered to the library
+    /// after the same navigation — the page is gone by then, like Electron's
+    /// `kuroChooseEpisode` timeout.
+    pub pending_choose: Option<u64>,
 }
 
 /// Resolves a request path inside `root`, refusing traversal and NULs.
