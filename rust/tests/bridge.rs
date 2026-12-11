@@ -623,3 +623,17 @@ fn account_dispatch_rejects_unknown_actions() {
     assert!(bridge.accounts.handle("drop database", &json!({})).is_err());
     assert!(bridge.accounts.handle("", &json!({})).is_err());
 }
+
+#[test]
+fn failures_are_named_and_cleared() {
+    let (bridge, _dir) = bridge();
+    bridge.note_failure("get", "Source not allowed");
+    bridge.note_failure("adultMetadata", "Classification temporarily unavailable");
+    let lines = bridge.failures();
+    assert_eq!(lines.len(), 2);
+    // The panel must say which call failed; "something went wrong" is useless.
+    assert_eq!(lines[0], "Loading from the source: Source not allowed");
+    assert_eq!(lines[1], "Title check: Classification temporarily unavailable");
+    bridge.clear_failures();
+    assert!(bridge.failures().is_empty());
+}

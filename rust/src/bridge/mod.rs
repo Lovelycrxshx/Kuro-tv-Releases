@@ -35,6 +35,10 @@ pub struct Bridge {
     pub news: news::News,
     pub version: String,
     results: Mutex<HashMap<String, (String, u64)>>,
+    /// The last errors the page was told about, newest last. Nothing in the
+    /// bundle shows them, so the shell puts the newest one on screen instead of
+    /// leaving a blank page with no explanation.
+    failures: Mutex<Vec<String>>,
     pub cookie: Mutex<String>,
     pub platform: String,
 }
@@ -60,6 +64,7 @@ impl Bridge {
             store,
             version: env!("CARGO_PKG_VERSION").to_string(),
             results: Mutex::new(HashMap::new()),
+            failures: Mutex::new(Vec::new()),
             cookie: Mutex::new(String::new()),
             platform: platform_name().to_string(),
         }
@@ -93,6 +98,42 @@ impl Bridge {
 
     pub fn take_result(&self, id: &str) -> Option<String> {
         self.results.lock().ok()?.remove(id).map(|(text, _)| text)
+    }
+
+    /// Records an error the page was handed, and names the call it came from so
+    /// the message on screen is actionable instead of "something failed".
+    pub fn note_failure(&self, method: &str, reason: &str) {
+        let Ok(mut list) = self.failures.lock() else {
+            return;
+        };
+        let label = match method {
+            "get" => "Loading from the source",
+            "catalog573" => "Catalogue",
+            "news" | "newsMetadata" => "News",
+            "adultMetadata" => "Title check",
+            "account" => "Accounts",
+            other => other,
+        };
+        list.push(format!("{label}: {reason}"));
+        if list.len() > 4 {
+            list.remove(0);
+        }
+    }
+
+    /// The newest errors, for the shell's on-screen panel.
+    pub fn failures(&self) -> Vec<String> {
+        self.failures
+            .lock()
+            .map(|list| list.clone())
+            .unwrap_or_default()
+    }
+
+    /// A fresh page load starts with a clean failure list, otherwise a stale
+    /// message from the previous navigation would outlive its cause.
+    pub fn clear_failures(&self) {
+        if let Ok(mut list) = self.failures.lock() {
+            list.clear();
+        }
     }
 
     /* ---------------------------------------------------------- networking */

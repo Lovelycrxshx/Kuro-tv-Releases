@@ -87,6 +87,8 @@ pub enum UserEvent {
     Script(String),
     /// A buffered bridge call finished; announce it.
     Deliver(String),
+    /// Put the newest bridge failures on screen.
+    ShowFailures,
     /// The player document is loaded and wants its payload.
     PlayerReady,
     OpenSignIn(String),
@@ -105,6 +107,7 @@ impl UserEvent {
         match self {
             UserEvent::Script(script) => ShellMessage::Script(script),
             UserEvent::Deliver(id) => ShellMessage::Deliver(id),
+            UserEvent::ShowFailures => ShellMessage::ShowFailures,
             UserEvent::PlayerReady => ShellMessage::PlayerReady,
             UserEvent::OpenSignIn(url) => ShellMessage::OpenSignIn(url),
             UserEvent::CloseSignIn => ShellMessage::CloseSignIn,
@@ -240,11 +243,13 @@ fn start_call(ctx: &Ctx, id: &str, method: &str, args: Vec<Value>) {
             }
         }
         if !error.is_empty() {
+            bridge.note_failure(&method, &error);
             let _ = proxy.send_event(UserEvent::Script(format!(
                 "window.__nativeResult && window.__nativeResult({}, {});",
                 json_quote(&id),
                 json_quote(&error)
             )));
+            let _ = proxy.send_event(UserEvent::ShowFailures);
         }
         let _ = proxy.send_event(UserEvent::Deliver(id));
     });
@@ -861,6 +866,8 @@ fn protocol_handler(router: Arc<RouterOwned>) -> impl Fn(wry::WebViewId, wry::ht
 enum ShellMessage {
     Script(String),
     Deliver(String),
+    ShowFailures,
+    Loaded,
     PlayerReady,
     /// The library document is loaded: run the DOM-ready hooks, then hand over
     /// any session the player closed.
@@ -946,6 +953,13 @@ pub fn run() -> wry::Result<()> {
             if !matches!(event, PageLoadEvent::Finished) {
                 return;
             }
+            // Every finished load starts with a clean slate: a stale error from
+            // the previous navigation must not outlive the cause.
+            if let Ok(slot) = load_sender.lock() {
+                if let Some(sender) = slot.as_ref() {
+                    let _ = sender.send(ShellMessage::Loaded);
+                }
+            }
             let message = if url.contains("/__player/") {
                 ShellMessage::PlayerReady
             } else {
@@ -1026,6 +1040,21 @@ fn apply_message(shell: &Shell, message: ShellMessage) {
     match message {
         ShellMessage::Script(script) => {
             let _ = shell.webview.evaluate_script(&script);
+        }
+        ShellMessage::ShowFailures => {
+            let lines = shell.bridge.failures();
+            if lines.is_empty() {
+                return;
+            }
+            let _ = shell.webview.evaluate_script(&format!(
+                "window.__kuroFailures && window.__kuroFailures({})",
+                json!(lines)
+            ));
+        }
+        ShellMessage::Loaded => {
+            shell.bridge.clear_failures();
+            let _ = shell.webview
+                .evaluate_script("window.__kuroFailures && window.__kuroFailures([])");
         }
         ShellMessage::Deliver(id) => {
             let _ = shell.webview.evaluate_script(&format!(
