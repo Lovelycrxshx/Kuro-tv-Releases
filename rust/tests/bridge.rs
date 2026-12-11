@@ -323,16 +323,22 @@ fn adult_metadata_is_a_real_query_not_an_error() {
 }
 
 #[test]
-fn discord_begin_refuses_an_unregistered_redirect() {
+fn discord_begin_uses_the_registered_redirect_by_default() {
     let (bridge, _dir) = bridge();
-    // No redirect saved yet: Discord would answer "Invalid OAuth2 redirect_uri",
-    // so the bridge must explain instead of opening that page.
-    let error = bridge
+    // With nothing saved, the flow must use Discord's own registered redirect
+    // rather than Kuro's scheme, which Discord answers "Invalid OAuth2
+    // redirect_uri" for.
+    let value = bridge
         .accounts
         .handle("begin", &serde_json::json!({ "provider": "discord" }))
-        .expect_err("refused");
-    assert!(error.contains("redirect"), "{error}");
+        .expect("url");
+    let url = value["url"].as_str().unwrap().to_string();
+    assert!(
+        url.contains("redirect_uri=discord-1569077670074122250"),
+        "{url}"
+    );
 
+    // A saved https redirect wins instead.
     bridge
         .accounts
         .handle(
@@ -513,7 +519,13 @@ fn account_status_has_every_provider_slot() {
     }
     assert!(status["connections"].get("local").is_some());
     assert!(status["redirectMal"].as_str().unwrap().starts_with("app.lovelycrxshx.kuro://"));
-    assert!(status["redirectDiscord"].as_str().unwrap().starts_with("app.lovelycrxshx.kuro://"));
+    // Discord rejects Kuro's own scheme, so the reported redirect is the one the
+    // application actually registers.
+    assert!(status["redirectDiscord"]
+        .as_str()
+        .unwrap()
+        .starts_with("discord-"));
+    assert!(status["connections"]["discord"].get("connected").is_some());
 }
 
 #[test]
