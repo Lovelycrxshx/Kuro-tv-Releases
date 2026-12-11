@@ -1,0 +1,16 @@
+{
+  "version": "1.5.8",
+  "source": {
+    "archive": "Kuro-tv-1.5.8-Source.zip",
+    "sha256": "88aab5f6dc27554eff4cb4288122fda3a6bc3f8edb95ac2f2356cc7cf3d736a3",
+    "release": "https://github.com/Lovelycrxshx/Kuro-tv-Releases/releases/tag/v1.5.8"
+  },
+  "android": {
+    "versionName": "1.5.8",
+    "versionCode": 143,
+    "package": "app.lovelycrxshx.kuro",
+    "apkSha256": "0b7a78fd63ed1f7fc46f2c3c92a80360706848fce01b04a8d4a9038533059059"
+  },
+  "electron": "33.2.1",
+  "notes": "The desktop app runs the unmodified web bundle from the 1.5.8 source archive (assets/), with the Android WebView bridge reimplemented in Electron. The archive digest above is the one published with the v1.5.8 release."
+}

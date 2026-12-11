@@ -17,3 +17,9 @@ google_drive/
 
 # python bytecode
 __pycache__/
+
+# desktop: extracted web bundle (rebuilt from releases/Kuro-tv-<version>-Source.zip)
+desktop/assets/
+desktop/node_modules/
+desktop/release/
+desktop/electron-*.zip

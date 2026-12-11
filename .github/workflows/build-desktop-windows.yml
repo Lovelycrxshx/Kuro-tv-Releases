@@ -1,0 +1,132 @@
+name: Build Kuro desktop (Windows)
+
+# Builds the Windows installer + portable .exe for the desktop wrapper in
+# `desktop/`. It runs the same unmodified web bundle that ships in the Android
+# APK: the source archive is pulled from the published release, its SHA-256 is
+# checked against desktop/desktop.json, and assets/ is extracted from it.
+#
+# Nothing here touches the APK pipeline, the published releases or the source
+# archive — the workflow only reads them and uploads a new desktop build.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'desktop/**'
+      - 'releases/Kuro-tv-*-Source.zip'
+      - '.github/workflows/build-desktop-windows.yml'
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Upload the built .exe files to the v1.5.8-desktop release'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: kuro-desktop-windows
+  cancel-in-progress: false
+
+env:
+  DESKTOP_VERSION: '1.5.8'
+  RELEASE_TAG: 'v1.5.8-desktop'
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      # ---------------------------------------------------------- web bundle
+      - name: Make the pinned source archive available
+        shell: pwsh
+        run: |
+          $archive = "Kuro-tv-$env:DESKTOP_VERSION-Source.zip"
+          $path = Join-Path (Resolve-Path ..) "releases\$archive"
+          if (-not (Test-Path $path)) {
+            Write-Host "not in the checkout, fetching $archive from the published release"
+            New-Item -ItemType Directory -Force (Split-Path $path) | Out-Null
+            $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$env:DESKTOP_VERSION/$archive"
+            curl.exe -fL --retry 3 --retry-delay 3 -o $path $url
+          }
+          $want = (Get-Content desktop.json | ConvertFrom-Json).source.sha256
+          $have = (Get-FileHash $path -Algorithm SHA256).Hash.ToLower()
+          if ($have -ne $want) { throw "source archive checksum mismatch: $have != $want" }
+          Write-Host "source archive verified: $have"
+
+      - name: Extract and verify the web bundle
+        shell: pwsh
+        run: node scripts/sync-assets.cjs --force --version $env:DESKTOP_VERSION
+
+      # --------------------------------------------------------------- tests
+      - name: Bridge and shell tests
+        shell: pwsh
+        run: |
+          node --version
+          npm test
+
+      # --------------------------------------------------------------- build
+      - name: Install build tooling
+        shell: pwsh
+        run: npm install --no-audit --no-fund
+
+      - name: Build the Windows installer and portable app
+        shell: pwsh
+        env:
+          # Unsigned on purpose: unsigned builds warn in SmartScreen. Add
+          # CSC_LINK / CSC_KEY_PASSWORD as repository secrets to sign them.
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npx electron-builder --win --config.cscIdentityAutoDiscovery=false
+
+      - name: Collect artefacts
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json | ConvertFrom-Json).version
+          $out = 'release'
+          $exe = Get-ChildItem $out -Filter '*.exe' | Where-Object { $_.Name -notlike '*Uninstall*' }
+          if (-not $exe) { throw 'electron-builder produced no .exe' }
+          $exe | ForEach-Object {
+            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "$hash  $($_.Name)" | Tee-Object -Append -FilePath "$out\Kuro-TV-desktop-$version-SHA256SUMS.txt"
+            Write-Host "$($_.Name)  $([math]::Round($_.Length / 1MB, 1)) MB  $hash"
+          }
+          Get-Content "$out\Kuro-TV-desktop-$version-SHA256SUMS.txt"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kuro-desktop-windows-${{ env.DESKTOP_VERSION }}
+          path: |
+            desktop/release/*.exe
+            desktop/release/*.yml
+            desktop/release/*.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      # --------------------------------------------------------- publish step
+      - name: Publish the desktop release
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_release }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $version = (Get-Content package.json | ConvertFrom-Json).version
+          $files = Get-ChildItem 'release' -Include '*.exe', '*.txt', 'latest.yml' -File -Recurse |
+            Select-Object -ExpandProperty FullName
+          $existing = gh release view $env:RELEASE_TAG 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $env:RELEASE_TAG --title "Kuro TV desktop $version" --draft --notes-file ..\desktop\RELEASE-NOTES.md
+          }
+          gh release upload $env:RELEASE_TAG @files --clobber
+          gh release edit $env:RELEASE_TAG --draft=false --latest=false
+          gh release view $env:RELEASE_TAG --json assets --jq '.assets[] | "\(.name) \(.size) \(.state)"'
