@@ -2,25 +2,25 @@
 
 An open-source media client for Android TV, Fire TV, and mobile devices.
 
-[![Latest Release](https://img.shields.io/badge/Latest_Version-1.5.8-blue)](https://github.com/Lovelycrxshx/Kuro-tv-Releases/releases/latest)
+[![Latest Release](https://img.shields.io/badge/Latest_Version-1.5.9-blue)](https://github.com/Lovelycrxshx/Kuro-tv-Releases/releases/latest)
 [![License](https://img.shields.io/badge/License-GPL--3.0-green.svg)](LICENSE)
 
-**Current release: 1.5.8** (`versionCode` 143) — [release notes and downloads](https://github.com/Lovelycrxshx/Kuro-tv-Releases/releases/tag/v1.5.8).
+**Current release: 1.5.9** (`versionCode` 144) — [release notes and downloads](https://github.com/Lovelycrxshx/Kuro-tv-Releases/releases/tag/v1.5.9).
 
 ---
 
 ## 📥 Download
 
-* **[Direct APK download](https://github.com/Lovelycrxshx/Kuro-tv-Releases/releases/download/v1.5.8/Kuro-tv-1.5.8.apk)** — signed APK (`Kuro-tv-1.5.8.apk`, ~49.5 MiB).
-* **[Release page](https://github.com/Lovelycrxshx/Kuro-tv-Releases/releases/tag/v1.5.8)** — APK, source archive and SHA-256 checksums.
+* **[Direct APK download](https://github.com/Lovelycrxshx/Kuro-tv-Releases/releases/download/v1.5.9/Kuro-tv-1.5.9-Rust.apk)** — signed APK (`Kuro-tv-1.5.9-Rust.apk`, ~52.4 MiB).
+* **[Release page](https://github.com/Lovelycrxshx/Kuro-tv-Releases/releases/tag/v1.5.9)** — APK, source archive and SHA-256 checksums.
 
-The attached source archive declares the same version and version code as the APK. A reproducible build has not been independently verified. Use the attached source archive rather than GitHub's automatically generated source archives.
+Version 1.5.9 integrates a Rust core for selected app logic alongside the Android implementation. Use the attached source archive rather than GitHub's automatically generated source archives; private signing-input references and the associated bootstrap script are omitted. A reproducible build has not been independently verified.
 
-Verify the downloads before installing (download the checksum file and the files being checked to the same directory):
+Verify the downloads before installing (download the APK, source ZIP and checksum file to the same directory):
 
 ```sh
-sha256sum -c Kuro-tv-1.5.8-SHA256SUMS.txt
-apksigner verify --print-certs Kuro-tv-1.5.8.apk
+sha256sum -c Kuro-tv-1.5.9-SHA256SUMS.txt
+apksigner verify --print-certs Kuro-tv-1.5.9-Rust.apk
 # CN=Kuro Anime
 ```
 
@@ -28,16 +28,12 @@ apksigner verify --print-certs Kuro-tv-1.5.8.apk
 
 ## 🔄 Updates
 
-Automatic updating to 1.5.8 has not been verified; use the direct download if it is not offered.
+Automatic updating to 1.5.9 has not been verified; use the direct download if it is not offered.
+The app checks for newer releases and verifies downloads before offering Android's installer;
+Android still requires the user to confirm installation.
 
-Kuro updates itself, in the app, from this repository:
-
-* a newer release is found, downloaded, and verified against the published SHA-256 and the
-  release certificate before Android's installer is offered;
-* it installs **24 hours after publication** by default (48 if you prefer, or immediately) —
-  *Settings → Kuro updates → Update delay*;
-* if that window has already passed, the update happens on the next check. Android always
-  shows its own confirmation; no app can install silently.
+**Known limitation:** In the supplied 1.5.9 source, the native source bridge rejects the
+configured Library 14–18 domains and the `hianime.tw` mirror. Device playback has not been tested.
 
 **One-time note for the 5.x line:** the version numbers restarted at 1.0. A device still on 5.83
 or older compares version names, and by that arithmetic `1.0` is below `5.83`, so it will not
