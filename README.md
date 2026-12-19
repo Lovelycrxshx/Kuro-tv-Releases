@@ -2,25 +2,25 @@
 
 An open-source media client for Android TV, Fire TV, and mobile devices.
 
-[![Latest Release](https://img.shields.io/badge/Latest_Version-1.5.9-blue)](https://github.com/Lovelycrxshx/Kuro-tv-Releases/releases/latest)
+[![Latest Release](https://img.shields.io/badge/Latest_Version-1.6.0-blue)](https://github.com/Lovelycrxshx/Kuro-tv-Releases/releases/latest)
 [![License](https://img.shields.io/badge/License-GPL--3.0-green.svg)](LICENSE)
 
-**Current release: 1.5.9** (`versionCode` 144) — [release notes and downloads](https://github.com/Lovelycrxshx/Kuro-tv-Releases/releases/tag/v1.5.9).
+**Current release: 1.6.0** (`versionCode` 145) — [release notes and downloads](https://github.com/Lovelycrxshx/Kuro-tv-Releases/releases/tag/v1.6.0).
 
 ---
 
 ## 📥 Download
 
-* **[Direct APK download](https://github.com/Lovelycrxshx/Kuro-tv-Releases/releases/download/v1.5.9/Kuro-tv-1.5.9-Rust.apk)** — signed APK (`Kuro-tv-1.5.9-Rust.apk`, ~52.4 MiB).
-* **[Release page](https://github.com/Lovelycrxshx/Kuro-tv-Releases/releases/tag/v1.5.9)** — APK, source archive and SHA-256 checksums.
+* **[Direct APK download](https://github.com/Lovelycrxshx/Kuro-tv-Releases/releases/download/v1.6.0/Kuro-tv-1.6.0-Rust.apk)** — signed APK (`Kuro-tv-1.6.0-Rust.apk`, ~52.9 MiB).
+* **[Release page](https://github.com/Lovelycrxshx/Kuro-tv-Releases/releases/tag/v1.6.0)** — APK, source archive and SHA-256 checksums.
 
-Version 1.5.9 integrates a Rust core for selected app logic alongside the Android implementation. Use the attached source archive rather than GitHub's automatically generated source archives; private signing-input references and the associated bootstrap script are omitted. A reproducible build has not been independently verified.
+Version 1.6.0 fixes video playback after HiAnime's platform redesign, repairs Anikoto card titles and server lookup, and adds Anikoto (anikoto.cz) as the main stream with a ranked Most Viewed home shelf and verified MegaPlay/Zoko fallback servers. Use the attached source archive rather than GitHub's automatically generated source archives; private signing-input references and the associated bootstrap script are omitted. A reproducible build has not been independently verified.
 
 Verify the downloads before installing (download the APK, source ZIP and checksum file to the same directory):
 
 ```sh
-sha256sum -c Kuro-tv-1.5.9-SHA256SUMS.txt
-apksigner verify --print-certs Kuro-tv-1.5.9-Rust.apk
+sha256sum -c Kuro-tv-1.6.0-SHA256SUMS.txt
+apksigner verify --print-certs Kuro-tv-1.6.0-Rust.apk
 # CN=Kuro Anime
 ```
 
@@ -28,11 +28,11 @@ apksigner verify --print-certs Kuro-tv-1.5.9-Rust.apk
 
 ## 🔄 Updates
 
-Automatic updating to 1.5.9 has not been verified; use the direct download if it is not offered.
+Automatic updating to 1.6.0 has not been verified; use the direct download if it is not offered.
 The app checks for newer releases and verifies downloads before offering Android's installer;
 Android still requires the user to confirm installation.
 
-**Known limitation:** In the supplied 1.5.9 source, the native source bridge rejects the
+**Known limitation:** In the supplied 1.6.0 source, the native source bridge rejects the
 configured Library 14–18 domains and the `hianime.tw` mirror. Device playback has not been tested.
 
 **One-time note for the 5.x line:** the version numbers restarted at 1.0. A device still on 5.83
